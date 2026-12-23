@@ -30,6 +30,11 @@ struct Feedback: Identifiable {
     var problem:String? {draftIssue ?? writeIssue}
     @Published var visibleLine: Int = 0
     @Published var progress: Double = 0
+    @Published var foldedHeadings = Set<String>()
+    @Published var readingAnchor: CGRect?
+    @Published var readingStyles: Set<String>? {
+        didSet { if readingStyles == nil && readingAnchor != nil { readingAnchor = nil } }
+    }
     @Published var selectionCount = 0
     @Published var cursorLocation = "1:1"
     @Published var findShown = false
@@ -138,6 +143,8 @@ struct Feedback: Identifiable {
     var shelf: Shelf
     @Published var prefs: Preferences { didSet { scheduleState() } }
     @Published var docs: [Manuscript] = []
+    @Published var tabGroups:[TabGroup<UUID>] = []
+    var showsTabs:Bool { !focus && (docs.count > 1 || !tabGroups.isEmpty) }
     @Published var active: Manuscript?
     @Published var roots: [FileNode] = []
     @Published var favorites: [String] = [] { didSet { scheduleState() } }
@@ -229,6 +236,7 @@ struct Feedback: Identifiable {
         if docs.isEmpty && fm.fileExists(atPath:library.welcome.path) {
             open(library.welcome,mode:.read,history:false)
         }
+        if prefs.restore, let saved=shelf.tabGroups, !saved.isEmpty {restoreGroups(saved)}
         isBooted = true
         rescan()
         if let error = bootError { fail(error) }
@@ -261,6 +269,8 @@ struct Feedback: Identifiable {
     func persist() {
         stateWork?.cancel()
         shelf.tabs = docs.map { $0.url.path }
+        let paths = Dictionary(uniqueKeysWithValues:docs.map{($0.id,$0.url.path)})
+        shelf.tabGroups = tabGroups.map { $0.mapped { paths[$0] } }
         shelf.active = active?.url.path
         shelf.preferences = prefs
         shelf.stars = favorites

@@ -66,9 +66,9 @@ struct NameDialog:View {
             Text(folder ? "新建文件夹" : "重命名文稿").font(.headline)
             TextField(folder ? "文件夹名称" : "文件名",text:$value)
                 .focused($focus).textFieldStyle(.roundedBorder).controlSize(.large).onSubmit(commit)
-            if !error.isEmpty { Text(error).foregroundStyle(.red).font(.callout) }
+            if !error.isEmpty { Text(error).foregroundStyle(.red).font(.callout).transition(.opacity) }
             CommitBar(label:folder ? "新建" : "重命名",disabled:value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,save:commit)
-        }.padding(Brand.sheetPadding).frame(width:398).onAppear {
+        }.motion(Motion.appear,value:error.isEmpty).padding(Brand.sheetPadding).frame(width:398).onAppear {
             value = folder ? "" : (app.renameTarget?.stem ?? "")
             focus = true
         }
@@ -116,6 +116,7 @@ struct TableDialog:View {
                                 RoundedRectangle(cornerRadius:3).fill(fill ? Brand.accent.opacity(0.22):Color.secondary.opacity(0.09))
                                     .overlay(RoundedRectangle(cornerRadius:3).stroke(fill ? Brand.accent.opacity(0.65) : Color.secondary.opacity(0.26)))
                                     .frame(width:34,height:20)
+                                    .motion(Motion.hover,value:fill)
                             }.buttonStyle(.plain).accessibilityLabel("\(i+1) 行 \(j+1) 列")
                         }
                     }
@@ -148,6 +149,7 @@ struct ImagePreview:View {
                     ScrollView([.horizontal,.vertical]) {
                         Image(nsImage:image).resizable().scaledToFit()
                             .frame(width:geo.size.width*zoom,height:geo.size.height*zoom)
+                            .motion(Motion.appear,value:zoom)
                     }
                 }
             }
@@ -215,9 +217,11 @@ struct HistoryPanel:View {
                             Text(item.date.formatted(.dateTime.hour().minute().second())).font(.caption).monospacedDigit()
                         }.padding(.vertical,4).tag(item.id)
                     }.frame(minWidth:138,idealWidth:156,maxWidth:215)
-                    ScrollView {
-                        Text(text ?? "无法读取所选版本。").textSelection(.enabled).lineSpacing(5).padding(14)
-                            .frame(maxWidth:.infinity,alignment:.leading)
+                    PageSwap(key:selected) {
+                        ScrollView {
+                            Text(text ?? "无法读取所选版本。").textSelection(.enabled).lineSpacing(5).padding(14)
+                                .frame(maxWidth:.infinity,alignment:.leading)
+                        }
                     }.frame(minWidth:300).background(.background)
                 }.clipShape(RoundedRectangle(cornerRadius:Brand.radius))
                 HStack {

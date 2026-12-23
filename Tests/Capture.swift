@@ -169,6 +169,23 @@ import WebKit
                 print("HEADER PASS")
                 return
             }
+            let ids=app.docs.map(\.id)
+            if let team=app.createGroup(for:ids[0],name:"入门指南",tint:0),
+               let notes=app.createGroup(for:ids[3],name:"笔记",tint:2) {
+                app.placeTab(ids[1],relativeTo:team,at:.inside)
+                app.placeTab(ids[2],relativeTo:team,at:.inside)
+                app.placeTab(ids[4],relativeTo:notes,at:.inside)
+                await shot("20-groups",0.65)
+                app.toggleGroup(notes)
+                await shot("20-folded",0.65)
+                app.prefs.paper = .dark
+                await resize(900,650)
+                await shot("20-group-narrow",0.75)
+                app.prefs.paper = .light
+                app.dissolveGroup(team)
+                app.dissolveGroup(notes)
+                await resize(width,height)
+            }
             app.activate(doc)
             await shot("21-first",0.85)
             app.setMode(.edit)

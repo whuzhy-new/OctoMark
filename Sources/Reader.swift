@@ -2,8 +2,8 @@ import SwiftUI
 import WebKit
 import UniformTypeIdentifiers
 
-/// This WebKit surface is only a document. All navigation, windows, text input,
-/// file operations and commands belong to the SwiftUI application.
+/// WebKit presents the article and reports source edits. The manuscript owns
+/// the text, undo history and all file operations.
 struct Reader: NSViewRepresentable {
     @ObservedObject var doc: Manuscript
     @ObservedObject var app: Workspace
@@ -22,6 +22,14 @@ struct Reader: NSViewRepresentable {
     }
 }
 
+// AppKit can send the Edit menu's Select All action without a DOM keydown.
+@MainActor private final class ReadingWebView: WKWebView {
+    weak var bridge: ReaderBridge?
+    override func selectAll(_ sender:Any?) {
+        guard bridge?.selectReadingContent() == true else {super.selectAll(sender);return}
+    }
+}
+
 @MainActor final class ReaderBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     let doc: Manuscript
     unowned let app: Workspace
@@ -32,12 +40,14 @@ struct Reader: NSViewRepresentable {
     private(set) var hasPresented = false
     #if OCTOMARK_QA
     var layoutTimeout:TimeInterval = 12
+    var testRenderVersion:Int { revision }
     #else
     private let layoutTimeout:TimeInterval = 12
     #endif
     private var lastRevision = -1
     private var lastURL: URL?
     private var revision = 0
+    private var editSequence = 0
     private var renderedDocRevision = -1
     private var work: DispatchWorkItem?
     private var prefs = Preferences()
@@ -50,6 +60,7 @@ struct Reader: NSViewRepresentable {
         [
             "colors":prefs.colors(scheme), "typeface":prefs.typeface.rawValue,
             "size":prefs.fontSize, "measure":prefs.measure,"leading":prefs.leading,
+            "editable":doc.mode == .read && doc.reader === self && !compact,
             "compact":compact, "dark":prefs.resolved(scheme) == .dark,
             "remote":prefs.allowRemoteImages, "breaks":prefs.softBreaks
         ]
@@ -62,7 +73,8 @@ struct Reader: NSViewRepresentable {
         config.websiteDataStore = .nonPersistent()
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.userContentController.add(self,name:"documentEvent")
-        let view = WKWebView(frame:.zero,configuration:config)
+        let view = ReadingWebView(frame:.zero,configuration:config)
+        view.bridge = self
         view.allowsMagnification = false
         view.allowsBackForwardNavigationGestures = false
         view.navigationDelegate = self
@@ -125,6 +137,7 @@ struct Reader: NSViewRepresentable {
             doc.reader = nil
             DispatchQueue.main.async { [weak doc] in
                 guard let doc,doc.reader==nil else {return}
+                doc.readingStyles = nil
                 if doc.loading {doc.loading=false}
                 if doc.renderFailed {doc.renderFailed=false}
             }
@@ -193,15 +206,29 @@ struct Reader: NSViewRepresentable {
     func invoke(_ code: String, _ args: [String:Any] = [:], completion: (@MainActor @Sendable (Result<Any,Error>)->Void)? = nil) {
         web?.callAsyncJavaScript(code,arguments:args,in:nil,in:.page,completionHandler:completion)
     }
+    fileprivate func selectReadingContent() -> Bool {
+        guard ready, app.active === doc, doc.reader === self, doc.mode == .read, !compact else {return false}
+        invoke("window.paperAPI.selectAll()")
+        return true
+    }
+    func reflectBuffer() {
+        guard ready, doc.mode == .read, doc.reader === self, app.active === doc else {return}
+        work?.cancel()
+        render()
+    }
     private func render() {
         guard ready else { return }
         revision += 1
         let token = revision
+        editSequence = 0
+        lastRevision = doc.revision
         renderedDocRevision = doc.revision
+        let caret: Any = (doc.reader === self && doc.readingStyles != nil) ? doc.selection.location as Any : NSNull()
+        if doc.reader === self { doc.readingStyles = nil }
         awaitingImages = false
         doc.renderFailed = false
         watchLayout()
-        invoke("window.paperAPI.load(value, settings, pos, rev)",["value":doc.text,"settings":options,"pos":doc.position.json,"rev":revision]) { [weak self] status in
+        invoke("window.paperAPI.load(value, settings, pos, rev, caret, length)",["caret":caret,"length":doc.selection.length,"value":doc.text,"settings":options,"pos":doc.position.json,"rev":revision]) { [weak self] status in
             guard let self, self.revision == token else { return }
             if case .failure(let error) = status {
                 self.failLayout()
@@ -231,12 +258,78 @@ struct Reader: NSViewRepresentable {
     func clearFind() {
         if ready { invoke("window.paperAPI.clearSearch()") }
     }
+    // The web view applies the same splice optimistically. Accept each edit
+    // exactly once, and never re-render its echo under an active input method.
+    private func acceptEdit(_ data:[String:Any]) -> Bool {
+        let text = doc.text as NSString
+        guard renderedDocRevision == doc.revision, let seq = data["sequence"] as? Int,
+              seq == editSequence + 1, let start = data["location"] as? Int,
+              let old = data["old"] as? String, let value = data["value"] as? String,
+              !value.utf8.contains(0), !value.utf8.contains(13),
+              let caret = data["caret"] as? Int, let prior = data["previous"] as? Int,
+              start >= 0, start <= text.length, old.utf16.count <= text.length-start else {return false}
+        let range = NSRange(location:start,length:old.utf16.count)
+        func valid(_ n:Int, in s:NSString) -> Bool {
+            n >= 0 && n <= s.length && (n == s.length || !(0xDC00...0xDFFF).contains(s.character(at:n)))
+        }
+        guard valid(start,in:text),valid(NSMaxRange(range),in:text),valid(prior,in:text),
+              text.substring(with:range).utf16.elementsEqual(old.utf16) else {return false}
+        let edit = TextEdit(range:range,value:value,selection:NSRange(location:caret,length:0))
+        let result = edit.applying(doc.text)
+        guard valid(caret,in:result as NSString) else {return false}
+        app.recordEdit(doc,edit:edit,prior:NSRange(location:prior,length:0),typing:data["typing"] as? Bool == true)
+        doc.selection = edit.selection
+        app.textChanged(doc,result)
+        editSequence = seq
+        lastRevision = doc.revision
+        renderedDocRevision = doc.revision
+        return true
+    }
+
     func userContentController(_ userContentController: WKUserContentController,didReceive message: WKScriptMessage) {
         guard web != nil, message.frameInfo.isMainFrame, let data = message.body as? [String:Any], let type = data["type"] as? String else { return }
         if ["copy","link","task","image","edit","position","positioned"].contains(type),
            (app.active !== doc || doc.reader !== self) {return}
         let token = data["version"] as? Int
         if let token, token != revision { return }
+        if ["writing","readToolbar","readEdit","readFinish","readHistory","readUnsupported"].contains(type) {
+            guard token == revision, app.active === doc, doc.reader === self,
+                  doc.mode == .read, !compact else {return}
+            switch type {
+            case "writing":
+                let styles = (data["styles"] as? [String]).map {Set($0)}
+                if styles != doc.readingStyles {doc.readingStyles = styles}
+                if let caret = data["caret"] as? Int, let length = data["length"] as? Int,
+                   caret >= 0, length >= 0, caret <= doc.text.utf16.count,
+                   length <= doc.text.utf16.count-caret, renderedDocRevision == doc.revision {
+                    doc.selection = NSRange(location:caret,length:length)
+                }
+            case "readToolbar":
+                var anchor: CGRect?
+                if let box = data["rect"] as? [String:Double], let x = box["x"], let y = box["y"],
+                   let w = box["width"], let h = box["height"], w >= 0, h > 0,
+                   doc.readingStyles != nil, doc.selection.length > 0, renderedDocRevision == doc.revision {
+                    anchor = CGRect(x:x,y:y,width:w,height:h)
+                }
+                if anchor != doc.readingAnchor { doc.readingAnchor = anchor }
+            case "readUnsupported":
+                app.notify("此处的格式无法保留，已取消本次修改。可按 ⌘1 编辑源码")
+            case "readEdit":
+                if !acceptEdit(data) {
+                    work?.cancel()
+                    render()
+                    app.notify("文稿已更改，请检查刚才的输入")
+                }
+            case "readFinish":
+                guard data["sequence"] as? Int == editSequence, doc.readingStyles == nil,
+                      doc.revision == renderedDocRevision else {return}
+                work?.cancel()
+                render()
+            case "readHistory": app.performHistory(redo:data["redo"] as? Bool == true)
+            default: break
+            }
+            return
+        }
         let value = data["value"] as? String ?? ""
         let line = data["line"] as? Int ?? 0
         switch type {

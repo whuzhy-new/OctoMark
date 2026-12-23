@@ -10,8 +10,38 @@ extension Workspace {
     }
     func format(_ action: EditAction) {
         guard let doc = active else { return }
-        if doc.mode == .read { setMode(.edit) }
-        let change = MarkdownEdit.apply(action,text:doc.text,selection:doc.selection)
+        if doc.mode == .read {
+            if let styles = doc.readingStyles, let reader = doc.reader {
+                if styles.contains("code") {return}
+                let marker: String?
+                switch action {
+                case .bold: marker = "**"
+                case .italic: marker = "*"
+                case .highlight: marker = "=="
+                case .strike: marker = "~~"
+                default: marker = nil
+                }
+                if let marker {
+                    reader.invoke("return window.paperAPI.format(marker)",["marker":marker])
+                    return
+                }
+            }
+            // A sheet may temporarily take focus away from WebKit.
+            if doc.readingStyles == nil {
+                switch action {
+                case .link,.table: break
+                default: setMode(.edit)
+                }
+            }
+        }
+        var change = MarkdownEdit.apply(action,text:doc.text,selection:doc.selection,reading:doc.mode == .read)
+        if doc.mode == .read {
+            if case .code = action {
+                change.selection = NSRange(location:change.range.location+change.value.utf16.count,length:0)
+            }
+            applyBuffer(doc,edit:change)
+            return
+        }
         if let editor = doc.editor { editor.apply(change) }
         else {
             applyBuffer(doc,edit:change)

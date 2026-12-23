@@ -100,6 +100,7 @@ struct QuickOpen:View {
                                     HStack(spacing:12) {
                                         Image(systemName:item.icon).foregroundStyle(i == selected ? Brand.accent : Brand.muted)
                                             .font(.system(size:16)).frame(width:22)
+                                            .motion(Motion.hover,value:i == selected)
                                         VStack(alignment:.leading,spacing:3) {
                                             Text(item.name).font(.system(size:14,weight:.medium)).lineLimit(1)
                                             if !commands { Text(item.shortcut).font(.callout).foregroundStyle(Brand.muted).lineLimit(1) }
@@ -110,7 +111,11 @@ struct QuickOpen:View {
                                             Text("第 \(hits[i].line+1) 行").font(.caption).foregroundStyle(Brand.muted)
                                         }
                                     }.padding(.horizontal,12).frame(height:commands ? 39 : 53)
-                                        .background(i == selected ? Brand.accent.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:Brand.radius))
+                                        .background {
+                                            RoundedRectangle(cornerRadius:Brand.radius)
+                                                .fill(i == selected ? Brand.accent.opacity(0.12) : .clear)
+                                                .motion(Motion.hover,value:i == selected)
+                                        }
                                         .contentShape(Rectangle())
                                 }.buttonStyle(.plain).id(i)
                                     .onHover { if $0 { selected = i } }

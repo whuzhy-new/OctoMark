@@ -136,7 +136,7 @@ final class EditorBridge: NSObject,NSTextViewDelegate {
         NotificationCenter.default.addObserver(self,selector:#selector(boundsChanged),name:NSView.boundsDidChangeNotification,object:scroller.contentView)
         NotificationCenter.default.addObserver(self,selector:#selector(resize),name:NSView.frameDidChangeNotification,object:scroller.contentView)
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            guard let self,self.doc.editor === self else { return }
             self.resize()
             self.style()
             self.loading = false
@@ -292,7 +292,11 @@ final class EditorBridge: NSObject,NSTextViewDelegate {
         }
         return false
     }
-    func focus() { view.window?.makeFirstResponder(view) }
+    func focus() {
+        // An outgoing tab may still be fading when the next editor requests focus.
+        guard app.active === doc,doc.editor === self,doc.mode != .read else {return}
+        view.window?.makeFirstResponder(view)
+    }
     func select(_ range:NSRange) { view.setSelectedRange(MarkdownEdit.safe(range,in:view.string)) }
 
     func apply(_ change:TextEdit, refocus:Bool = true, reveal:Bool = true) {

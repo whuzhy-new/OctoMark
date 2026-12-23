@@ -6,13 +6,13 @@ struct WindowPaper:View {
     let prefs:Preferences
     let hasTabs:Bool
     @Environment(\.colorScheme) var scheme
-    @Environment(\.accessibilityReduceMotion) var reduce
     var body:some View {
         GeometryReader { proxy in
             let ink = prefs.color("ink",scheme)
             let depth = scheme == .dark ? 0.112 : 0.086
             let top = proxy.safeAreaInsets.top
             prefs.color("bg",scheme)
+                .motion(Motion.appear,value:prefs.resolved(scheme))
                 .overlay(alignment:.top) {
                     LinearGradient(stops:[
                         .init(color:ink.opacity(depth*0.12),location:0),
@@ -21,7 +21,7 @@ struct WindowPaper:View {
                     ],startPoint:.top,endPoint:.bottom)
                     .frame(height:top+Brand.tabBarHeight)
                     .opacity(hasTabs ? 1:0)
-                    .animation(Motion.ease(Motion.fold,reduce:reduce),value:hasTabs)
+                    .motion(Motion.fold,value:hasTabs)
                 }
                 .ignoresSafeArea(.container,edges:.all)
         }
@@ -30,48 +30,51 @@ struct WindowPaper:View {
 
 struct MainWindow: View {
     @ObservedObject var app:Workspace
-    @Environment(\.colorScheme) var scheme
     @Environment(\.accessibilityReduceMotion) var reducedMotion
+    private var sidebarVisible:Bool { app.sidebar && !app.focus }
 
     var columns: Binding<NavigationSplitViewVisibility> {
-        Binding(get:{ app.sidebar && !app.focus ? .all : .detailOnly },set:{ new in
+        Binding(get:{ sidebarVisible ? .all : .detailOnly },set:{ new in
             if !app.focus { app.sidebar = new != .detailOnly; app.scheduleState() }
         })
     }
     var body: some View {
         NavigationSplitView(columnVisibility:columns) {
-            Sidebar(app:app)
+            Sidebar(app:app).independentMotion()
         } detail: {
             ZStack {
-                WindowPaper(prefs:app.prefs,hasTabs:app.docs.count > 1 && !app.focus)
+                WindowPaper(prefs:app.prefs,hasTabs:app.showsTabs)
                     .allowsHitTesting(false)
-                if let doc = app.active {
-                    VStack(spacing:0) {
-                        if app.docs.count > 1 && !app.focus {
-                            TabStrip(app:app).transition(Motion.bar(reduce:reducedMotion))
-                        }
-                        DocumentArea(app:app,doc:doc).id(doc.id)
+                ZStack {
+                    if let doc = app.active {
+                        VStack(spacing:0) {
+                            Fold(expanded:app.showsTabs) {
+                                TabStrip(app:app)
+                            }
+                            DocumentArea(app:app,doc:doc)
+                        }.independentMotion().transition(.opacity)
+                    } else {
+                        EmptyLibrary(app:app).transition(.opacity)
                     }
-                    .animation(Motion.ease(Motion.fold,reduce:reducedMotion),value:app.docs.count > 1 && !app.focus)
-                } else {
-                    EmptyLibrary(app:app)
-                }
+                }.motion(Motion.appear,value:app.active == nil)
             }
             .navigationTitle("")
             .navigationSubtitle("")
             .toolbar { WindowTools(app:app) }
             .toolbarBackgroundVisibility(.hidden,for:.windowToolbar)
             .overlay(alignment:.bottom) {
-                if let notice = app.toast {
-                    Toast(notice:notice,app:app).id(notice.id).padding(.bottom,46)
-                        .transition(.move(edge:.bottom).combined(with:.opacity))
+                ZStack {
+                    if let notice = app.toast {
+                        Toast(notice:notice,app:app).id(notice.id).padding(.bottom,46)
+                            .transition(Motion.slide(.bottom,reduce:reducedMotion))
+                    }
                 }
+                .motion(app.toast == nil ? Motion.dismiss : Motion.appear,value:app.toast?.id)
             }
             .overlay {
-                if app.dragging {
-                    RoundedRectangle(cornerRadius:Brand.radius).stroke(Brand.accent,style:StrokeStyle(lineWidth:3,dash:[7,5]))
-                        .padding(6).allowsHitTesting(false)
-                }
+                RoundedRectangle(cornerRadius:Brand.radius).stroke(Brand.accent,style:StrokeStyle(lineWidth:3,dash:[7,5]))
+                    .padding(6).opacity(app.dragging ? 1:0).allowsHitTesting(false)
+                    .motion(Motion.hover,value:app.dragging)
             }
             .onDrop(of:[.fileURL],isTargeted:$app.dragging) { providers in
                 let drop = DocumentDrop(app.active)
@@ -93,7 +96,9 @@ struct MainWindow: View {
                 }
                 return true
             }
+            .independentMotion()
         }
+        .motion(Motion.panel,value:sidebarVisible)
         .navigationSplitViewStyle(.balanced)
         .frame(minWidth:740,minHeight:490)
         .tint(Brand.accent)
@@ -111,7 +116,6 @@ struct MainWindow: View {
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)) { _ in
             if app.isBooted { _ = app.flushAll() }
         }
-        .animation(Motion.ease(Motion.tab,reduce:reducedMotion),value:app.toast?.id)
     }
 }
 
@@ -194,6 +198,7 @@ struct WindowTools: ToolbarContent {
                         .menuIndicator(.hidden).help("导出与复制")
                     Button("文稿大纲",systemImage:"sidebar.right") { app.showsOutline.toggle() }
                         .foregroundStyle(app.showsOutline ? Brand.accent : .primary)
+                        .motion(Motion.tab,value:app.showsOutline)
                         .help("显示或隐藏大纲  ⌥⌘O")
                 }
             }
@@ -241,9 +246,12 @@ struct DocumentTitle: View {
                 }
                 Text(app.tabTitle(doc)).lineLimit(1).truncationMode(.middle)
                     .font(.system(size:14,weight:.semibold))
+                    .contentTransition(.opacity).motion(Motion.tab,value:doc.id)
                 if app.favorites.contains(doc.url.path) { Image(systemName:"star.fill").font(.caption2).foregroundStyle(Brand.accent) }
                 Image(systemName:"chevron.down").font(.system(size:9,weight:.bold)).foregroundStyle(.secondary)
             }.frame(maxWidth:185,alignment:.leading)
+                .motion(Motion.tab,value:app.favorites.contains(doc.url.path))
+                .motion(Motion.hover,value:doc.hasEdits)
         }.buttonStyle(.plain).menuStyle(.button).menuIndicator(.hidden).help(doc.url.displayPath)
     }
 }

@@ -23,7 +23,6 @@ private enum SettingsTab:Int,CaseIterable,Identifiable {
 
 private struct SettingsTabs:View {
     @Binding var current:SettingsTab
-    @Environment(\.accessibilityReduceMotion) private var reduce
     @Namespace private var selection
     @State private var hover:SettingsTab?
     @FocusState private var focused:SettingsTab?
@@ -71,8 +70,8 @@ private struct SettingsTabs:View {
             }
         }
         .background(alignment:.bottom) {Brand.line.frame(height:1)}
-        .animation(Motion.ease(Motion.tab,reduce:reduce),value:current)
-        .animation(Motion.ease(Motion.hover,reduce:reduce),value:hover)
+        .motion(Motion.tab,value:current)
+        .motion(Motion.hover,value:hover)
         .accessibilityElement(children:.contain)
         .accessibilityLabel("设置分类")
     }
@@ -81,13 +80,12 @@ private struct SettingsTabs:View {
 struct SettingsPanel:View {
     @ObservedObject var app:Workspace
     @State private var page = SettingsTab.general
-    @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.colorScheme) private var scheme
     var body:some View {
         VStack(spacing:0) {
             SheetTitle("设置").padding(.bottom,12)
             SettingsTabs(current:$page)
-            ZStack {
+            PageSwap(key:page) {
                 if page == .about {about}
                 else {
                     ScrollView {
@@ -100,11 +98,9 @@ struct SettingsPanel:View {
                             }
                         }.padding(.horizontal,6).padding(.top,20).padding(.bottom,6)
                     }
-                    .id(page)
                 }
             }
             .frame(maxWidth:.infinity,maxHeight:.infinity)
-            .animation(Motion.ease(Motion.appear,reduce:reduce),value:page)
         }.padding(Brand.sheetPadding).frame(width:512,height:522)
             #if OCTOMARK_QA
             .onReceive(NotificationCenter.default.publisher(for:Notification.Name("OctoMark.QA.settingsPage"))) { notification in
@@ -184,6 +180,7 @@ struct SettingsPanel:View {
             Text("版本 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") · macOS 26")
                 .foregroundStyle(Brand.muted)
             Text("文稿、历史和偏好设置保存在这台 Mac 上。").font(.callout)
+            UpdateSettings()
             Button("第三方许可声明") {
                 if let u = Bundle.main.url(forResource:"Licenses",withExtension:"txt") { NSWorkspace.shared.open(u) }
             }.buttonStyle(.plain).foregroundStyle(Brand.accent)

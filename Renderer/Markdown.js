@@ -1,4 +1,7 @@
 import MarkdownIt from 'markdown-it'
+import {plain,tags} from './ReadingModel.js'
+import {mapReading} from './ReadingMap.js'
+import {restoreSpaces,renderSpace} from './ReadingSpaces.js'
 import footnote from 'markdown-it-footnote'
 import mark from 'markdown-it-mark'
 import katex from 'katex'
@@ -124,12 +127,25 @@ function fenced(tokens,i,opts,env){
       return '<div class="diagram"'+lines+'>'+clean+'</div>'
     } catch { message='图表暂时无法渲染，已保留源码' }
   }
-  const text=lang && source.length<130000 && hljs.getLanguage(lang) ? hljs.highlight(source,{language:lang,ignoreIllegals:true}).value : esc(source)
+  const highlight=value=>lang && value.length<130000 && hljs.getLanguage(lang)
+    ?hljs.highlight(value,{language:lang,ignoreIllegals:true}).value:esc(value)
+  const run=t.meta
+  let write=''
+  if(run && env.segments){
+    run.highlight=highlight
+    write=' data-write="'+env.segments.length+'"'
+    env.segments.push(run)
+  }
+  const text=highlight(run?.text??source)
   return '<figure class="listing"'+lines+'><figcaption>'+esc(message||lang||'代码')+
-    '<button class="copy" type="button" aria-label="复制代码">复制</button></figcaption><pre><code>'+text+'</code></pre></figure>'
+    '<span class="code-actions"><button class="wrap" type="button" aria-pressed="false" aria-label="代码自动换行">自动换行</button>'+
+    '<button class="copy" type="button" aria-label="复制代码">复制</button></span></figcaption><pre><code'+write+'>'+text+'</code></pre></figure>'
 }
 md.renderer.rules.fence=fenced
 md.renderer.rules.code_block=fenced
+
+md.core.ruler.after('block','reading_spaces',restoreSpaces)
+md.renderer.rules.reading_space=renderSpace
 
 md.core.ruler.after('inline','measure',(state)=>{
   const ids=new Map()
@@ -166,11 +182,49 @@ md.core.ruler.after('inline','measure',(state)=>{
   }
 })
 
+md.core.ruler.before('text_join','reading_map',mapReading)
+
 md.renderer.rules.task=(tokens,i)=>{
   const t=tokens[i].meta
   return '<input type="checkbox" data-task="'+t.line+'" aria-label="切换任务状态"'+(t.checked?' checked':'')+'>'
 }
 md.renderer.rules.alert_label=(tokens,i)=>'<strong class="alert-label">'+esc(tokens[i].content)+'</strong>'
+
+// Check ambiguous delimiter combinations with the same parser used for
+// display. Parsing only the edited inline fragment never touches the DOM.
+export function compatible(raw,chars){
+  if(!/[*_~=]/.test(raw))return true
+  const expected=plain(chars)
+  let offset=0
+  for(const line of raw.split('\n')){
+    const stack=[]
+    for(const token of md.parseInline(line,{})[0].children){
+      if(token.nesting && tags[token.markup]){
+        if(token.nesting>0)stack.push(tags[token.markup])
+        else stack.pop()
+      }else if(token.type==='text'){
+        if(!expected.startsWith(token.content,offset))return false
+        for(let i=0;i<token.content.length;i++){
+          const c=chars[offset++]
+          if(/[\p{L}\p{N}]/u.test(c.ch) &&
+            (c.marks.length!==stack.length || c.marks.some(m=>!stack.includes(tags[m]))))return false
+        }
+      }else if(token.type!=='link_open' && token.type!=='link_close')return false
+    }
+    if(offset<expected.length && expected[offset]!=='\n')return false
+    offset++
+  }
+  return offset===expected.length+1
+}
+
+// Parse just the pending text with the same tokenizer and source mapper as
+// the document. Inline input must not trim leading spaces or open a fence.
+export function parseReadingInput(raw){
+  const segments=[]
+  const tokens=md.parseInline(raw,{segments})[0].children
+  const object=tokens.some(t=>['code_inline','link_open','wiki','image','formula'].includes(t.type) && t.markup!=='linkify')
+  return {object,mapped:segments.length===1 && segments[0].raw===raw?segments[0]:null}
+}
 
 export function render(value,env){
   md.set({breaks:env.breaks})

@@ -21,6 +21,11 @@ run_qa() {
     if ! grep -q "^$finish" "$dir.log" || grep -Eq "^(LAYOUT FAIL|FAIL )" "$dir.log";then tail -50 "$dir.log"; return 1;fi
     tail -3 "$dir.log"
 }
+if [[ "${1:-}" == "motion" || "${1:-}" == "tour" ]]; then
+    run_qa motion "MOTION PASS" --motion
+    run_qa reduced "MOTION PASS" --motion --reduce-motion
+fi
+if [[ "${1:-}" == "motion" ]]; then exit 0; fi
 run_qa integration "INTEGRATION PASS" --test
 if [[ "${1:-}" == "tour" ]]; then
     run_qa tabs "TABS PASS" --tour --tabs

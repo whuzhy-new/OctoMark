@@ -71,6 +71,8 @@ struct DefaultAppControl: View {
                 }
             }
             .frame(minHeight:25)
+            .motion(Motion.tab,value:pending)
+            .motion(Motion.tab,value:current)
             if !failure.isEmpty { Text(failure).font(.callout).foregroundStyle(.red) }
             else {
                 #if OCTOMARK_QA
@@ -80,6 +82,7 @@ struct DefaultAppControl: View {
                 #endif
             }
         }
+        .motion(Motion.appear,value:failure.isEmpty)
         .padding(.vertical,9)
         .onAppear { current = MarkdownAssociation.application }
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in

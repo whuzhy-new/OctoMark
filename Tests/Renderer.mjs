@@ -1,14 +1,7 @@
-import {existsSync} from 'node:fs'
-if (!process.env.PLAYWRIGHT_BROWSERS_PATH && existsSync('.build/Browsers')) process.env.PLAYWRIGHT_BROWSERS_PATH=process.cwd()+'/.build/Browsers'
-const {webkit,chromium}=await import('playwright')
+import {engines,options} from './Browser.mjs'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import path from 'node:path'
-import os from 'node:os'
-const cache=path.join(os.homedir(),'Library/Caches/ms-playwright')
-const executable=(key,sub)=>fs.existsSync(cache)?fs.readdirSync(cache).filter(v=>v.startsWith(key+'-')).sort().map(v=>path.join(cache,v,sub)).filter(v=>fs.existsSync(v)).at(-1):undefined
-const options={colors:{primary:'#b53724',ink:'#251815',bg:'#ffffff',border:'#e9e5e4',surface:'#fcfaf9'},size:17,leading:1.85,measure:760,compact:false,dark:false,remote:false,typeface:'system',breaks:false}
 const value=[
   '# OctoMark 折页','','## 页面','',
   '中英文 **强调** 和 ~~修订~~，行内 $x^2$，脚注[^1]。[[速查|语法]] [站内](#页面)','',
@@ -23,12 +16,11 @@ const value=[
   '[^1]: 一条注释。','',
   ...Array.from({length:40},(_,i)=>'## 第 '+i+' 节\n\n'+'读一段书。'.repeat(22)+'\n')
 ].join('\n')
-for(const isWebkit of [false,true]){
+for(const engine of engines){
+  const isWebkit=engine.name==='WebKit'
   let browser, timeout
   try{
-    const executablePath=isWebkit?undefined:executable('chromium_headless_shell','chrome-headless-shell-mac-arm64/chrome-headless-shell')
-    if(isWebkit && !existsSync(webkit.executablePath())) throw Error('测试需要先执行 npx playwright install webkit')
-    browser=await (isWebkit?webkit:chromium).launch({headless:true,executablePath})
+    browser=await engine.launch()
     console.log("browser", isWebkit?"WebKit":"Chrome", "started")
     timeout=setTimeout(()=>{console.error("rendering timed out");browser.close().finally(()=>process.exit(2))},35000)
     const page=await browser.newPage({viewport:{width:860,height:780}})
@@ -49,6 +41,13 @@ for(const isWebkit of [false,true]){
     console.log(isWebkit?'WebKit':'Chromium',state,errors.slice(0,4))
     for(const [k,v] of Object.entries({titles:1,check:1,list:2,refs:1,wiki:1,math:2,table:2,diagram:1,alert:1,local:1,blocked:1,scripts:0,bad:0,width:860}))assert.equal(state[k],v,k)
     assert.ok(state.code>0)
+    for (const reducedMotion of ['no-preference','reduce']) {
+      await page.emulateMedia({reducedMotion})
+      const animated=await page.evaluate(()=>[':root','li.task input','.copy','a','#paper'].map(selector=>
+        getComputedStyle(document.querySelector(selector)).transitionDuration.split(',').some(s=>parseFloat(s)>0)))
+      const enabled=reducedMotion==='no-preference'
+      assert.deepEqual(animated,[enabled,enabled,enabled,enabled,false])
+    }
     assert.equal(await page.evaluate(()=>window.paperAPI.search('第一列',false,0)),'1 / 1')
     assert.equal(await page.evaluate(()=>window.paperAPI.search('不存在',false,0)),'0 / 0')
     const exported=await page.evaluate(()=>window.paperAPI.exportBody())
@@ -57,6 +56,11 @@ for(const isWebkit of [false,true]){
     assert.ok(Math.abs(pos.line-90)<=1,'按源文件行号定位 '+JSON.stringify(pos))
     await page.setViewportSize({width:325,height:500})
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),325)
+    await page.waitForTimeout(130)
+    await page.waitForFunction(()=>Math.abs(window.paperAPI.position().line-90)<=1,null,{timeout:2000})
+    await page.evaluate(()=>{ window.dispatchEvent(new Event('wheel')); scrollTo(0,0) })
+    await page.waitForTimeout(80)
+    assert.equal(await page.evaluate(()=>scrollY),0)
     await page.setViewportSize({width:680,height:1008})
     const report=await page.evaluate(()=>paperAPI.pageLayout(1008))
     assert.ok(report.pages.length > 2 && report.pages.length < 100)

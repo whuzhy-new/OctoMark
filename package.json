@@ -1,12 +1,12 @@
 {
   "name": "octomark-renderer",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "description": "Offline document typesetting engine for OctoMark on macOS",
   "scripts": {
     "build": "node Tools/render-bundle.mjs",
-    "test": "node Tests/Renderer.mjs"
+    "test": "node Tests/Renderer.mjs && node Tests/ReadingMatrix.mjs && node Tests/Reading.mjs"
   },
   "dependencies": {
     "beautiful-mermaid": "^1.1.3",

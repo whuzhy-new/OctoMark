@@ -74,5 +74,6 @@ extension Workspace {
         doc.selection = edit.selection
         textChanged(doc,edit.applying(doc.text))
         doc.editor?.reflectBuffer(edit)
+        doc.reader?.reflectBuffer()
     }
 }

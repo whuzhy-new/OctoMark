@@ -46,7 +46,21 @@ struct Preferences: Codable, Equatable {
     var showStatus = true
 }
 
+// Store paths on disk, but use stable document identities for open tabs.
+struct TabGroup<Member:Codable & Equatable>: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name:String
+    var tint:Int
+    var folded = false
+    var members:[Member]
+
+    func mapped<T>(_ transform:(Member)->T?) -> TabGroup<T> {
+        TabGroup<T>(id:id,name:name,tint:tint,folded:folded,members:members.compactMap(transform))
+    }
+}
+
 struct Shelf: Codable {
+    var tabGroups:[TabGroup<String>]?
     var tabs: [String] = []
     var active: String?
     var modes: [String: DisplayMode] = [:]
@@ -61,6 +75,11 @@ struct Shelf: Codable {
     mutating func changePath(_ old: String, to new: String?) {
         func changed(_ paths: [String]) -> [String] { paths.compactMap { $0 == old ? new : $0 } }
         tabs = changed(tabs)
+        tabGroups = tabGroups?.compactMap { entry in
+            var entry=entry
+            entry.members = changed(entry.members)
+            return entry.members.isEmpty ? nil:entry
+        }
         stars = changed(stars)
         recent = changed(recent)
         if active == old { active = new }
@@ -200,8 +219,46 @@ struct MarkdownBlocks {
     }
 }
 
+struct OutlineEntry: Identifiable {
+    let id:String
+    let heading:Heading
+    let parents:[String]
+    let hasChildren:Bool
+
+    static func make(_ headings:[Heading]) -> [OutlineEntry] {
+        var path:[OutlineEntry]=[]
+        var counts:[String:Int]=[:]
+        return headings.enumerated().map { i,h in
+            while let last=path.last,last.heading.level>=h.level {path.removeLast()}
+            // Relative identities survive edits above a section. Distinguish
+            // repeated headings and allow skipped Markdown heading levels.
+            let key=(path.last?.id ?? "")+"/\(h.level):\(h.title.utf8.count):"+h.title
+            counts[key,default:0]+=1
+            let entry=OutlineEntry(id:key+"@\(counts[key]!)",heading:h,parents:path.map(\.id),
+                hasChildren:i+1<headings.count && headings[i+1].level>h.level)
+            path.append(entry)
+            return entry
+        }
+    }
+}
+
 struct DocumentIndex {
     var headings: [Heading] = []
+    var outline:[OutlineEntry]=[]
+
+    func visibleOutline(folded:Set<String>) -> [OutlineEntry] {
+        if folded.isEmpty {return outline}
+        return outline.filter { !$0.parents.contains(where:folded.contains) }
+    }
+    func section(_ id:String,in text:String) -> String? {
+        guard let i=outline.firstIndex(where:{$0.id==id}) else {return nil}
+        let start=outline[i].heading
+        let next=headings.dropFirst(i+1).first(where:{$0.level<=start.level})
+        let from=offset(at:start.line)
+        let to=next.map{offset(at:$0.line)} ?? text.utf16.count
+        guard to>=from,to<=text.utf16.count else {return nil}
+        return (text as NSString).substring(with:NSRange(location:from,length:to-from))
+    }
     var words = 0
     var chars = 0
     var minutes = 0
@@ -268,6 +325,7 @@ struct DocumentIndex {
                 } else if u != 39 && u != 0x2019 { inWord = false }
             }
         }
+        index.outline = OutlineEntry.make(index.headings)
         index.chars = text.count
         index.minutes = Int(ceil(Double(cjk) / 400 + Double(index.words) / 220))
         index.words += cjk

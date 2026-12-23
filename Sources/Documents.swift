@@ -47,12 +47,14 @@ extension Workspace {
 
     func activate(_ doc: Manuscript, history: Bool = true, remember: Bool = true) {
         if let from = active, from !== doc {
+            from.readingStyles = nil
             capture(from)
             flush(from)
             if history { goBack = Array((goBack+[from.url]).suffix(50)); goForward.removeAll() }
         }
         if doc !== active {floatingOutline = false}
         active = doc
+        revealGroup(of:doc.id)
         closedTabs.removeAll { $0.path == doc.url.path }
         if remember {
             recent = Array(([doc.url.path] + recent.filter { $0 != doc.url.path }).prefix(40))
@@ -92,9 +94,11 @@ extension Workspace {
         if doc.mode != mode {
             let wasReading = doc.mode == .read
             floatingOutline = false
+            let wasTyping = doc.readingStyles != nil
+            doc.readingStyles = nil
             doc.mode = mode
             doc.lastScroll = nil
-            if wasReading && mode != .read && abs(doc.index.line(at:doc.selection.location) - doc.visibleLine) > 8 {
+            if wasReading && !wasTyping && mode != .read && abs(doc.index.line(at:doc.selection.location) - doc.visibleLine) > 8 {
                 doc.selection = NSRange(location:doc.index.offset(at:doc.visibleLine),length:0)
             }
             if mode == .read { doc.replaceShown = false }
@@ -301,8 +305,10 @@ extension Workspace {
         doc.saveWork?.cancel()
         capture(doc)
         docs.remove(at:i)
+        detachTab(doc.id)
         if doc === active {
             active = docs.isEmpty ? nil : docs[min(i,docs.count-1)]
+            if let active { revealGroup(of:active.id) }
         }
         scheduleState()
     }

@@ -7,7 +7,7 @@
 <p align="center">一款为 macOS 设计的本地 Markdown 编辑器与阅读器。</p>
 
 <p align="center">
-  <a href="https://github.com/whuzhy-new/OctoMark/releases/tag/v1.1.0">下载 1.1.0</a> ·
+  <a href="https://github.com/whuzhy-new/OctoMark/releases/latest">下载 1.2.0</a> ·
   <a href="#从源码构建">从源码构建</a> ·
   <a href="Research/Markdown%20应用调研与落地.md">产品调研</a> ·
   <a href="DESIGN.md">设计规范</a> ·
@@ -16,16 +16,24 @@
 
 ![OctoMark 白纸阅读模式。左侧为文件树，中间为带插图的欢迎文稿，右侧是可点击的大纲。](Documentation/reading.png)
 
-**从 Finder 打开一篇 Markdown，先读正文。** 读到需要修改的地方，按 `⌘1` 回到对应的源码段落，按 `⌘2` 并排核对文字和排版，按 `⌘3` 继续阅读。已有文件和文件夹可以直接使用，常用操作无需账号或网络。
+**从 Finder 打开一篇 Markdown，先读正文。** 点击正文即可直接修改，按 `⌘B` 切换粗体，按 Esc 结束本次编辑。按 `⌘1` 可编辑源码，`⌘2` 并排核对文字和排版，`⌘3` 继续阅读。已有文件和文件夹可以直接使用，常用操作无需账号或网络。
 
 ## 安装与第一次打开
 
-1. 在 [私有发布页](https://github.com/whuzhy-new/OctoMark/releases/tag/v1.1.0) 下载 `OctoMark-1.1.0-macos-arm64.zip`。预编译版本适用于搭载 Apple 芯片、运行 macOS 26 或更高版本的 Mac。
+1. 在 [GitHub Releases](https://github.com/whuzhy-new/OctoMark/releases/latest) 下载 `OctoMark-1.2.0-macos-arm64.zip`。预编译版本适用于搭载 Apple 芯片、运行 macOS 26 或更高版本的 Mac。
 2. 解压后把 `OctoMark.app` 放到个人应用程序目录 `~/Applications`。升级前请保存文稿并退出旧版。当前构建使用本机临时签名，未经过 Apple 公证。如果系统拦截下载的副本，可在自己的 Mac 上[从源码构建](#从源码构建)。
 3. 首次启动会打开一篇可编辑的示例文稿。试着勾选第二项任务，按 `⌘2` 看左边的 `- [ ]` 变成 `- [x]`，再按 `⌘Z` 撤销。
 4. 要让 Finder 默认用 OctoMark 打开 Markdown，按 `⌘,` 进入「通用」，在「Markdown 默认应用」点「设为 OctoMark」，按系统提示确认。应用只请求 Markdown 文件类型，覆盖 `.md` 与 `.markdown`，普通 `.txt` 保持原设置。
 
 以后要换回其他应用，在 Finder 中选中任意 `.md`，按 `⌘I`，在「打开方式」选择应用并点「全部更改」。
+
+## 应用内更新
+
+从 1.2.0 开始，OctoMark 默认每天自动检查一次 GitHub 上的最新正式版。也可以点菜单栏的「OctoMark → 检查更新…」。在「设置 → 关于」中可以关闭自动检查、查看上次检查时间或手动检查。
+
+发现新版本时，确认安装后即可继续工作。下载完成并通过签名验证后，OctoMark 会保存草稿、原位替换应用并重新启动。遇到保存失败时，请处理提示后再试。更新沿用文稿原有的保存规则，外部文件的草稿不会因此自动写回原件。
+
+1.1.0 及更早版本需要先从 [GitHub Releases](https://github.com/whuzhy-new/OctoMark/releases/latest) 手动安装一次。请先解压并移到可写的应用程序目录，然后打开应用。
 
 ## 写作和阅读
 
@@ -35,9 +43,14 @@
 | --- | --- |
 | 打开项目文件夹 | 沿原始目录浏览。`⌘K` 同时搜索文件名和正文，搜索包含当前未写回的编辑内容。 |
 | 同时处理多份文稿 | 当前标签与正文连成一页，关闭后按 `⇧⌘T` 恢复。同名文件会附上目录名或扩展名，窄窗口可从下拉菜单切换。 |
+| 整理标签页 | 拖动标签调整顺序。右键选择“将标签页添加到分组”下的“新建分组…”。把标签拖到组名上即可加入，拖到组外可以移出。点击组名收起或展开，拖动组名移动整组，右键可以改名、换色或取消分组。 |
 | 编辑源码 | 支持语法高亮、选区格式化、列表和引用续写、任务列表、表格、代码块、查找及替换。每篇文稿独立保留撤销记录。 |
 | 核对预览 | 两侧按源行同步滚动。双击预览定位源码，拖动分隔线调宽度，双击分隔线恢复等宽。可在设置中关闭同步。 |
-| 组织长文 | 大纲按标题跳转，任务面板汇总待办。内部链接支持 `[[文稿]]`、`[[文稿#标题\|别名]]` 及 `[[#本页标题]]`。 |
+| 组织长文 | 点击大纲标题跳转，点箭头折叠分支。右键选择“复制本节 Markdown”可同时复制子章节。任务面板汇总待办。内部链接支持 `[[文稿]]`、`[[文稿#标题\|别名]]` 及 `[[#本页标题]]`。 |
+| 阅读时修改 | 点击正文、标题、列表文字或表格中的文字即可输入。粗体末尾默认延续加粗。在正文里按 `Enter` 另起一段，按 `Shift+Enter` 在段内换行。在段尾连续按回车可以留下多个空段。空段允许点击输入，保存并重新打开后仍留在原处。段首退格可以合并相邻正文。详见[阅读编辑用例](QA/阅读编辑用例.md)。 |
+| 阅读时输入 Markdown | 在段首输入 `##` 再按空格，接着写二级标题。列表、任务和引用也可以直接输入。输入 `**重点**` 会加粗文字，输入三个反引号和语言名再按回车会建立代码块。在空段粘贴完整的 Markdown 段落可以直接排版。代码块内保留原文。 |
+| 选择和排版 | 按 `⌘A` 选中当前段落，包含链接和末尾标点。再按一次选中全文。选中同一段内的可编辑文字，阅读页会在选区旁显示与源码页共用的格式栏。窄窗口下可在“更多格式”中找到收起的操作。在空段输入 `/` 选择块类型，也可使用段落左侧的格式菜单。 |
+| 修改代码块 | 点击代码即可输入。按 `Enter` 在块内另起一行，按 `Tab` 缩进两个空格，按 `Shift+Tab` 减少缩进。右上角可以开启自动换行。修改链接地址、行内代码、公式、已渲染的图表或跨段结构时，按 `⌘1` 编辑源码。 |
 | 专心阅读 | 从白纸、暖纸、夜读或跟随系统中选择纸色。正文可用系统字体、宋体或等宽字体，支持调整字号、行距与行宽。`⇧⌘F` 收起辅助面板，Esc 返回。 |
 | 分享文稿 | 另存 Markdown 时可同时复制相对引用的本地图片。HTML 内嵌已加载的本地图片、样式和数学字体。PDF 按 A4 分页，保留可检索文字。还可复制富文本或打印。 |
 
@@ -79,6 +92,7 @@
 ## 格式与隐私边界
 
 - **正文**支持 UTF-8 和带 BOM 的 UTF-16。原件写回沿用原编码和识别出的换行格式。另存 Markdown 使用 UTF-8。单篇上限为 24 MiB，按编码后的字节数计算。
+- **软件更新**由 [Sparkle](https://sparkle-project.org/documentation/) 通过 HTTPS 获取签名的更新清单和安装包。检查时不发送正文、文件路径或系统配置报告。关闭自动检查后，仍可手动检查。
 - **图片**默认只读取文稿目录或已打开工作区内的相对路径。另存时只复制文稿所在目录及其子目录中的合规引用。网络图片默认关闭，开启后 HTTPS 图片会向相应网站发起请求。
 - **兼容性**以源码和独立预览为主。文稿中嵌入的原始 HTML 按文字处理，MDX 不执行组件。Mermaid 支持范围由内置排版引擎决定，复杂图表可能回退到源码。包含跨文件链接的内容应连同目标文件一起分享。
 - **工作范围**以本地单人使用为主。暂未内置云同步、协作编辑、在线图床或平台发布。重命名文件后，其他文稿里的链接需自行检查。
@@ -93,10 +107,10 @@
 git clone https://github.com/whuzhy-new/OctoMark.git
 cd OctoMark
 bash Tools/build.sh
-open dist/1.1.0/OctoMark.app
+open dist/1.2.0/OctoMark.app
 ```
 
-已有应用包会被保留。再次构建时可指定新的输出目录，例如 `bash Tools/build.sh dist/local-2 1.1.0`。可通过 `SWIFTC` 和 `SDKROOT` 指定本机编译器及 SDK 路径。
+首次构建时需要下载 Sparkle 框架。脚本会核对指定版本的 SHA-256 和代码签名，后续构建复用本机缓存。已有应用包会被保留。再次构建时可指定新的输出目录，例如 `bash Tools/build.sh dist/local-2 1.2.0`。可通过 `SWIFTC` 和 `SDKROOT` 指定本机编译器及 SDK 路径。
 
 若已具备匹配的 macOS SDK，但命令行默认 Swift 版本过低，可先运行 `bash Tools/prepare-toolchain.sh`。脚本从 [Swift 官方下载站](https://www.swift.org/install/macos/package_installer/)获取 6.2.3 安装包，核对签名后解到 `.build/SwiftToolchain`，约需 8 GB 临时空间，不改系统工具链。
 
@@ -125,6 +139,12 @@ node Tools/settings.mjs review1-settings
 
 走查版位于 `QA/OctoMark QA.app`，使用独立的 Bundle ID 和文稿库，未声明 Markdown 文件关联。测试数据只写入专用目录。正式版和走查版可以同时运行。
 
+在有桌面会话的 Mac 上运行 `python3 Tools/test-update.py`，可以用一次性测试密钥和临时应用验证升级。测试只通过本机回环地址传输数据，涵盖已经是最新版本、清单被修改、安装包被修改，以及下载后替换和重启。测试不会改动已安装的 OctoMark。
+
+### 发布维护
+
+运行 `bash Tools/release.sh 1.2.0` 生成 Apple 芯片版 ZIP、签名的 `appcast.xml` 和 `SHA256SUMS`。发布需要使用与应用内公钥匹配的 Sparkle 密钥。将三份文件一起上传到同一个 GitHub Release 草稿，核对后再设为最新正式版。版本标签使用 `v1.2.0` 这样的格式，并与应用版本一致。独立分支发布自己的应用时，应同时替换 `Tools/sparkle.sh` 中的发布地址、签名公钥和钥匙串账号，并设置自己的应用标识符。
+
 ## 代码与文档
 
 | 位置 | 内容 |
@@ -134,6 +154,7 @@ node Tools/settings.mjs review1-settings
 | [Tests](Tests) · [Tools](Tools) | 核心和原生测试、浏览器测试、签名打包及实图核对 |
 | [调研与落地](Research/Markdown%20应用调研与落地.md) | 15 款产品在文稿组织、编辑、同步定位、扩展语法和导出上的异同 |
 | [设计规范](DESIGN.md) · [折页品牌手册](Brand/octomark/kit/B/octomark-guidelines.pdf) | 标志、字标、色彩、字号、动效、交互状态和无障碍 |
+| [文档交互调研与验收](QA/文档交互调研与验收.md) | 飞书文档、Notion、Google 文档、Word 和 Typora 的交互对照，以及阅读模式的操作示例和测试范围 |
 | [验证记录](QA/复测记录.md) | 设计、交互、功能三项独立走查的发现、修复与验证边界 |
 
-本仓库为私有项目。第三方组件与数据的授权信息见 [软件许可](Resources/Licenses.txt)、[Unicode 许可](Resources/Unicode-License.txt) 和 [品牌字体说明](Brand/octomark/kit/B/fonts.md)。
+第三方组件与数据的授权信息见 [软件许可](Resources/Licenses.txt)、[Unicode 许可](Resources/Unicode-License.txt) 和 [品牌字体说明](Brand/octomark/kit/B/fonts.md)。

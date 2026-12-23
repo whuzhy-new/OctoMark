@@ -29,7 +29,7 @@ enum MarkdownEdit {
         return s.rangeOfComposedCharacterSequences(for:range)
     }
 
-    static func apply(_ action: EditAction, text: String, selection: NSRange) -> TextEdit {
+    static func apply(_ action: EditAction, text: String, selection: NSRange, reading:Bool = false) -> TextEdit {
         let source = text as NSString
         let sel = safe(selection,in:text)
         let chosen = source.substring(with:sel)
@@ -77,6 +77,10 @@ enum MarkdownEdit {
             }.joined(separator:"\n")
             let count = result.utf16.count
             let shift = min(count,max(0,sel.location-range.location + count-range.length))
+            if reading && lines.count == 1 {
+                let end = min(count,max(shift,NSMaxRange(sel)-range.location+count-range.length))
+                return .init(range:range,value:result,selection:.init(location:range.location+shift,length:end-shift))
+            }
             return .init(range:range,value:result,selection:sel.length == 0 ? .init(location:range.location+shift,length:0) : .init(location:range.location,length:count))
         }
         let list = #"^(?:(?:[-+*]|\d+[.)])\s+)(?:\[[ xX]\]\s+)?"#
@@ -91,7 +95,10 @@ enum MarkdownEdit {
         case .task: return prefix(list,{_ in "- [ ] "},matches:#"^(?:[-+*]|\d+[.)])\s+\[[ xX]\](?:\s+|$)"#)
         case .quote: return prefix(#"^>\s?"#,{_ in "> "})
         case .heading(let n):
-            return prefix(#"^#{1,6}\s+"#,{ _ in n>0 ? String(repeating:"#",count:min(n,6))+" " : "" },toggle:n>0)
+            // Older reading edits escaped each hash. Only consume that exact
+            // prefix when the user explicitly chooses the matching heading.
+            let pattern = reading && (1...6).contains(n) ? ##"^(?:#{1,6}|(?:\\#){\##(n)})\s+"## : #"^#{1,6}\s+"#
+            return prefix(pattern,{ _ in n>0 ? String(repeating:"#",count:min(n,6))+" " : "" },toggle:n>0)
         case .codeBlock:
             let longest = chosen.components(separatedBy:"\n").map {
                 $0.drop(while:{$0==" "}).prefix(while:{$0=="`"}).count

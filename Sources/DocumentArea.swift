@@ -3,53 +3,67 @@ import SwiftUI
 struct DocumentArea: View {
     @ObservedObject var app:Workspace
     @ObservedObject var doc:Manuscript
-    @Environment(\.colorScheme) var scheme
-    @Environment(\.accessibilityReduceMotion) var reduce
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
     var body: some View {
         VStack(spacing:0) {
-            if doc.conflict || doc.problem != nil { warning }
-            if doc.findShown { FindBar(app:app,doc:doc).expandable(reduce) }
+            Fold(expanded:doc.needsAttention) { warning }
+            Fold(expanded:doc.findShown) { FindBar(app:app,doc:doc).id(doc.id) }
             GeometryReader { geo in
                 let compact = geo.size.width < (doc.mode == .split ? 950 : 788)
                 let inset = app.outline && !app.focus && !compact
+                let floating = app.floatingOutline && compact && !app.focus
                 HStack(spacing:0) {
                     VStack(spacing:0) {
-                        if doc.mode != .read && !app.focus && app.showFormatting {
-                            FormattingBar(app:app,doc:doc).expandable(reduce)
+                        Fold(expanded:doc.mode != .read && !app.focus && app.showFormatting) {
+                            FormattingBar(app:app,doc:doc)
                         }
-                        DocumentPanes(app:app,doc:doc)
+                        PageSwap(key:doc.id,duration:Motion.tab) {
+                            DocumentPanes(app:app,doc:doc)
+                        }
                     }
-                    if inset {
+                    Fold(expanded:inset,axis:.horizontal) {
                         OutlineView(app:app,doc:doc)
                             .frame(width:geo.size.width > 1200 ? 218 : 194)
-                            .transition(Motion.slide(.trailing,reduce:reduce))
                     }
-                }.overlay(alignment:.trailing) {
-                    if app.floatingOutline && compact && !app.focus {
-                        ZStack(alignment:.trailing) {
-                            Color.black.opacity(0.028).contentShape(Rectangle()).onTapGesture { app.floatingOutline = false }
+                }
+                .overlay(alignment:.trailing) {
+                    ZStack(alignment:.trailing) {
+                        if floating {
+                            Color.black.opacity(0.028).contentShape(Rectangle())
+                                .onTapGesture { app.floatingOutline = false }
+                                .transition(.opacity)
                             OutlineView(app:app,doc:doc,overlay:true)
                                 .frame(width:238).frame(maxHeight:460)
                                 .glassEffect(.regular,in:.rect(cornerRadius:20)).shadow(color:.black.opacity(0.085),radius:12,y:4)
-                                .padding(14).transition(Motion.slide(.trailing,reduce:reduce))
-                        }.transition(.opacity)
+                                .padding(14).independentMotion()
+                                .transition(Motion.slide(.trailing,reduce:reduce))
+                        }
                     }
+                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.trailing)
+                    .allowsHitTesting(floating)
+                    .motion(Motion.panel,value:floating)
                 }
+                .clipped()
                 .onChange(of:compact,initial:true) {
                     if app.compactOutline != compact {
                         app.compactOutline = compact
                         app.floatingOutline = false
                     }
                 }
-                .animation(Motion.ease(Motion.panel,reduce:reduce),value:app.floatingOutline)
-                .animation(Motion.ease(Motion.panel,reduce:reduce),value:app.outline)
-                .animation(Motion.ease(Motion.fold,reduce:reduce),value:app.showFormatting)
             }
-            if app.prefs.showStatus && !app.focus { StatusBar(app:app,doc:doc) }
+            Fold(expanded:app.prefs.showStatus && !app.focus) { StatusBar(app:app,doc:doc) }
         }
-        .animation(Motion.ease(Motion.fold,reduce:reduce),value:doc.findShown)
-        .animation(Motion.ease(Motion.fold,reduce:reduce),value:doc.replaceShown)
-        .animation(Motion.ease(Motion.panel,reduce:reduce),value:app.focus)
+        .task(id:doc.id) {
+            // AppKit can resign the previous tab’s find field after the next
+            // editor takes focus. Check again once the outgoing views are gone.
+            guard doc.mode != .read, !doc.findShown else { return }
+            try? await Task.sleep(for:.seconds(Motion.fold))
+            guard !Task.isCancelled, app.active === doc, app.modal == nil, !doc.findShown,
+                  let editor = doc.editor, let window = editor.view.window,
+                  window.firstResponder === window else { return }
+            editor.focus()
+        }
     }
     private var warning:some View {
         HStack {
@@ -61,6 +75,22 @@ struct DocumentArea: View {
             } else { Button(doc.draftIssue == nil ? "重试写回原文件" : "重试保存草稿"){ app.retrySave(doc) } }
             Button("另存为…"){ app.saveCopy(doc) }
         }.font(.callout).padding(.horizontal,16).padding(.vertical,8).background(Color.orange.opacity(0.12))
+    }
+}
+
+/// AppKit-backed views otherwise adopt the final SwiftUI frame immediately.
+/// Interpolate the viewport, keeping text input and WebKit updates unanimated.
+private struct PaneWidth:ViewModifier, Animatable {
+    var width:CGFloat
+    let edge:Alignment
+    var animatableData:CGFloat {
+        get {width}
+        set {width = newValue}
+    }
+    func body(content:Content) -> some View {
+        content.frame(width:max(0,width)).clipped()
+            .frame(maxWidth:.infinity,alignment:edge)
+            .independentMotion()
     }
 }
 
@@ -90,29 +120,19 @@ struct DocumentPanes:View {
             let split = doc.mode == .split
             let source = split ? round(w*ratio) : total
             let preview = split ? w-source : total
-            HStack(spacing:0) {
+            // Keep both surfaces pinned to their respective edges during a mode change.
+            // An outgoing editor must not push the reader outside the window.
+            ZStack {
                 if doc.mode != .read {
                     Editor(doc:doc,app:app)
-                        .frame(width:max(0,source)).clipped()
+                        .modifier(PaneWidth(width:source,edge:.leading))
                         .transition(reduce ? .identity : .opacity)
                 }
-                if split { Color.clear.frame(width:1) }
                 if doc.mode != .edit {
-                    ZStack {
-                        Reader(doc:doc,app:app)
-                        if doc.renderFailed {
-                            app.prefs.color("bg",scheme)
-                            ContentUnavailableView {
-                                Label("未能完成排版",systemImage:"doc.text.magnifyingglass")
-                            } description: { Text("原文仍保留在编辑器中。") } actions: {
-                                Button("重新排版"){doc.reader?.retry()}
-                                Button("查看原文"){app.setMode(.edit)}
-                            }
-                        } else if doc.loading && doc.reader?.hasPresented != true {
-                            ProgressView().controlSize(.small).accessibilityLabel("正在排版")
-                                .transition(.opacity)
-                        }
-                    }.frame(width:max(0,preview)).clipped()
+                    Reader(doc:doc,app:app)
+                        .overlay { readerFeedback }
+                        .overlay { SelectionFormattingBar(app:app,doc:doc) }
+                        .modifier(PaneWidth(width:preview,edge:.trailing))
                         .transition(reduce ? .identity : .opacity)
                 }
             }
@@ -121,13 +141,14 @@ struct DocumentPanes:View {
                 if split {
                     Rectangle().fill(dividerHover || start != nil ? Brand.accent.opacity(0.66) : app.prefs.color("border",scheme))
                         .frame(width:dividerHover || start != nil ? 2:1)
+                        .motion(Motion.hover,value:dividerHover || start != nil)
                         .frame(width:11).contentShape(Rectangle())
                         .onHover { inside in
                             dividerHover = inside
                             if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
                         }
                         .onDisappear { if dividerHover { NSCursor.pop();dividerHover = false } }
-                        .onTapGesture(count:2) { change(0.5,width:w) }
+                        .onTapGesture(count:2) { adjust(0.5,width:w) }
                         .gesture(DragGesture(minimumDistance:2,coordinateSpace:.global)
                             .onChanged { drag in
                                 if start == nil { start = ratio }
@@ -136,13 +157,37 @@ struct DocumentPanes:View {
                         .accessibilityElement().accessibilityLabel("分屏分隔线")
                         .accessibilityValue("编辑区占 \(Int((ratio*100).rounded()))%")
                         .accessibilityAdjustableAction { direction in
-                            change(ratio + (direction == .increment ? 0.05 : -0.05),width:w)
+                            adjust(ratio + (direction == .increment ? 0.05 : -0.05),width:w)
                         }
                         .offset(x:source-5)
+                        .transition(.opacity)
                         .help("拖动调整比例，连按两次还原等宽")
                 }
-            }.clipped().animation(Motion.ease(Motion.appear,reduce:reduce),value:doc.mode)
+            }.clipped().motion(Motion.appear,value:doc.mode)
         }
+    }
+    private func adjust(_ ratio:CGFloat,width:CGFloat) {
+        withAnimation(Motion.ease(Motion.fold,reduce:reduce)) { change(ratio,width:width) }
+    }
+
+    private var readerFeedback:some View {
+        let waiting = doc.loading && doc.reader?.hasPresented != true
+        return ZStack {
+            if doc.renderFailed {
+                app.prefs.color("bg",scheme)
+                ContentUnavailableView {
+                    Label("未能完成排版",systemImage:"doc.text.magnifyingglass")
+                } description: { Text("原文仍保留在编辑器中。") } actions: {
+                    Button("重新排版"){doc.reader?.retry()}
+                    Button("查看原文"){app.setMode(.edit)}
+                }
+            } else if waiting {
+                ProgressView().controlSize(.small).accessibilityLabel("正在排版")
+            }
+        }
+        .motion(Motion.appear,value:doc.renderFailed)
+        .motion(Motion.hover,value:waiting)
+        .independentMotion()
     }
 }
 
@@ -152,9 +197,9 @@ struct OutlineView:View {
     var overlay = false
     @Environment(\.colorScheme) var scheme
     @State private var hovering:Int?
+    private struct Page:Hashable { let doc:UUID; let mode:Int }
     @State private var mode = 0
     @Namespace private var selection
-    @Environment(\.accessibilityReduceMotion) private var reduce
     private func tab(_ name:String,_ index:Int) -> some View {
         let current = mode == index
         return Button(name) {mode=index}
@@ -172,50 +217,88 @@ struct OutlineView:View {
     }
     var body:some View {
         VStack(alignment:.leading,spacing:14) {
-            HStack(spacing:14) {
-                tab("大纲",0)
-                tab("任务",1)
-                Spacer()
-                if overlay { ToolButton("xmark","关闭大纲",size:24){app.floatingOutline = false} }
-            }
-            .animation(Motion.ease(Motion.tab,reduce:reduce),value:mode)
-            .font(.system(size:13)).padding(.leading,13).padding(.trailing,6)
-            if mode == 0 {
-                if doc.index.headings.isEmpty {
-                    Text("文稿中还没有标题").font(.callout).foregroundStyle(Brand.muted).padding(.horizontal,12)
-                }
-                ScrollViewReader { proxy in
-                    let selected = doc.index.headings.last(where:{$0.line <= doc.visibleLine})?.line ?? doc.index.headings.first?.line
-                    let depth = doc.index.headings.map(\.level).min() ?? 1
-                    ScrollView {
-                        LazyVStack(alignment:.leading,spacing:0) {
-                            ForEach(doc.index.headings) { h in
-                                let active = selected == h.line
-                                Button {
-                                    doc.jump(line:h.line,select:true)
-                                    if overlay { app.floatingOutline = false }
-                                } label: {
-                                    HStack(spacing:11) {
-                                        Rectangle().fill(active ? Brand.accent : Brand.line).frame(width:active ? 2 : 1)
-                                        Text(h.title).font(.system(size:13,weight:active ? .medium:.regular))
-                                            .foregroundStyle(active ? Brand.accent : app.prefs.color("muted",scheme))
-                                            .lineLimit(2).multilineTextAlignment(.leading)
-                                            .padding(.vertical,7).padding(.leading,CGFloat(h.level-depth)*10).padding(.trailing,4)
-                                        Spacer(minLength:0)
-                                    }.fixedSize(horizontal:false,vertical:true)
-                                        .background(hovering == h.line ? Color.primary.opacity(0.04):.clear,in:.rect(cornerRadius:5))
-                                        .contentShape(Rectangle())
-                                }.buttonStyle(.plain).help(h.title).id(h.line)
-                                    .onHover { on in hovering = on ? h.line : nil }
-                                    .accessibilityAddTraits(active ? .isSelected : [])
-                            }
+            HStack(spacing:0) {
+                HStack(spacing:12) {
+                    tab("大纲",0)
+                    tab("任务",1)
+                }.fixedSize(horizontal:true,vertical:false)
+                Spacer(minLength:4)
+                HStack(spacing:2) {
+                    if mode==0 && doc.index.outline.contains(where:\.hasChildren) {
+                        let collapsed = doc.index.outline.contains { $0.hasChildren && doc.foldedHeadings.contains($0.id) }
+                        ToolButton(collapsed ? "rectangle.expand.vertical" : "rectangle.compress.vertical",
+                                   collapsed ? "全部展开" : "全部折叠",size:23) {
+                            doc.foldedHeadings = collapsed ? [] : Set(doc.index.outline.filter(\.hasChildren).map(\.id))
                         }
-                    }.onChange(of:selected) { if let selected { proxy.scrollTo(selected) } }
+                    }
+                    ToolButton(overlay ? "xmark":"chevron.right.2","收起大纲",size:23){app.showsOutline=false}
                 }
-            } else { TaskList(doc:doc,app:app,overlay:overlay) }
+            }
+            .motion(Motion.tab,value:mode)
+            .font(.system(size:13)).padding(.leading,13).padding(.trailing,6)
+            PageSwap(key:Page(doc:doc.id,mode:mode)) {
+                if mode == 0 {
+                    VStack(alignment:.leading,spacing:14) { headings }
+                } else { TaskList(doc:doc,app:app,overlay:overlay) }
+            }.frame(maxWidth:.infinity,alignment:.leading)
             Spacer(minLength:0)
         }.padding(.leading,overlay ? 16 : 10).padding(.trailing,18)
             .padding(.top,overlay ? 18 : 46).padding(.bottom,20)
+    }
+    @ViewBuilder private var headings:some View {
+        if doc.index.headings.isEmpty {
+            Text("文稿中还没有标题").font(.callout).foregroundStyle(Brand.muted).padding(.horizontal,12)
+        }
+        ScrollViewReader { proxy in
+            let entries=doc.index.visibleOutline(folded:doc.foldedHeadings)
+            let current=entries.last(where:{$0.heading.line<=doc.visibleLine})?.id ?? entries.first?.id
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:2) {
+                    ForEach(entries) { entry in
+                        headingRow(entry,active:current==entry.id).id(entry.id).transition(.opacity)
+                    }
+                }.motion(Motion.fold,value:doc.foldedHeadings)
+            }.onChange(of:current,initial:true) { if let current {proxy.scrollTo(current)} }
+        }
+    }
+    private func headingRow(_ entry:OutlineEntry,active:Bool) -> some View {
+        let h=entry.heading, folded=doc.foldedHeadings.contains(entry.id)
+        let hover=hovering==h.line
+        return HStack(spacing:0) {
+            if entry.hasChildren {
+                Button {
+                    if folded {doc.foldedHeadings.remove(entry.id)}
+                    else {doc.foldedHeadings.insert(entry.id)}
+                } label:{
+                    Image(systemName:"chevron.right").font(.system(size:10,weight:.semibold))
+                        .disclosureRotation(!folded).frame(width:22,height:29).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel((folded ? "展开" : "折叠")+h.title)
+                    .help(folded ? "展开子标题" : "折叠子标题")
+            } else { Color.clear.frame(width:22,height:1) }
+            Button {
+                doc.jump(line:h.line,select:true)
+                if overlay {app.floatingOutline=false}
+            } label:{
+                Text(h.title).font(.system(size:13,weight:active ? .semibold : .regular))
+                    .lineLimit(2).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal:false,vertical:true).padding(.vertical,7)
+                    .frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+            }.buttonStyle(.plain).help(h.title).accessibilityAddTraits(active ? .isSelected:[])
+        }
+        .padding(.leading,CGFloat(entry.parents.count)*10).padding(.trailing,6)
+        .foregroundStyle(active ? Brand.accent : app.prefs.color(hover ? "ink":"muted",scheme))
+        .background(active ? Brand.accent.opacity(0.10) : hover ? Color.primary.opacity(0.05):.clear,
+                    in:.rect(cornerRadius:7))
+        .contentShape(Rectangle())
+        .onHover { hovering=$0 ? h.line:nil }
+        .motion(Motion.hover,value:hover).motion(Motion.tab,value:active)
+        .contextMenu {
+            Button("复制本节 Markdown",systemImage:"doc.on.doc") {
+                if let value=DocumentIndex.make(doc.text).section(entry.id,in:doc.text) {
+                    app.copy(value,message:"已复制本节及其子章节")
+                } else { app.notify("标题已更改，请重新选择") }
+            }
+        }
     }
 }
 
@@ -229,6 +312,7 @@ struct TaskList: View {
                 Text("文稿中还没有任务").font(.callout).foregroundStyle(Brand.muted)
             } else {
                 ProgressView(value:Double(doc.index.taskDone),total:Double(doc.index.taskTotal))
+                    .motion(Motion.tab,value:doc.index.taskDone)
                 Text("已完成 \(doc.index.taskDone) / \(doc.index.taskTotal)").font(.caption).foregroundStyle(Brand.muted)
                 ScrollView {
                     LazyVStack(alignment:.leading,spacing:12) {
@@ -239,8 +323,11 @@ struct TaskList: View {
                                 Button {
                                     doc.jump(line:task.line,select:true)
                                     if overlay { app.floatingOutline = false }
-                                } label: { Text(task.name).strikethrough(task.done).lineLimit(3).multilineTextAlignment(.leading) }
-                                .buttonStyle(.plain)
+                                } label: {
+                                    Text(task.name).strikethrough(task.done).lineLimit(3).multilineTextAlignment(.leading)
+                                        .foregroundStyle(task.done ? Brand.muted:Color.primary)
+                                }
+                                .buttonStyle(.plain).motion(Motion.tab,value:task.done)
                                 Spacer(minLength:1)
                             }
                         }

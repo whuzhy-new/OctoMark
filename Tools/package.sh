@@ -3,7 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 variant="${1:-user}"
 build="${2:-.build/native/OctoMark}"
-version="${3:-1.1.0}"
+source Tools/sparkle.sh
+prepare_sparkle
+version="${3:-1.2.0}"
 if [[ "$variant" == "qa" ]]; then
   name="OctoMark QA"; bundle="studio.octomark.mac.qa"; target="QA/$name.app"
 else
@@ -12,6 +14,9 @@ else
 fi
 mkdir -p "$target/Contents/MacOS" "$target/Contents/Resources"
 ditto Resources "$target/Contents/Resources"
+ditto "$sparkle_dir/Sparkle.framework" "$target/Contents/Frameworks/Sparkle.framework"
+printf '\n\nSparkle %s\n\n' "$sparkle_version" >> "$target/Contents/Resources/Licenses.txt"
+cat "$sparkle_dir/LICENSE" >> "$target/Contents/Resources/Licenses.txt"
 cp "$build" "$target/Contents/MacOS/$name"
 chmod 755 "$target/Contents/MacOS/$name"
 cat > "$target/Contents/Info.plist" <<PLIST
@@ -35,10 +40,20 @@ cat > "$target/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 if [[ "$variant" != "qa" ]]; then
+  plist="$target/Contents/Info.plist"
+  plutil -insert SUFeedURL -string "$sparkle_releases/latest/download/appcast.xml" "$plist"
+  plutil -insert SUPublicEDKey -string "$sparkle_public_key" "$plist"
+  plutil -insert SUScheduledCheckInterval -integer 86400 "$plist"
+  for setting in SUEnableAutomaticChecks SUVerifyUpdateBeforeExtraction SURequireSignedFeed SURequireFeedBundleIdentifier; do
+    plutil -insert "$setting" -bool true "$plist"
+  done
+  for setting in SUAllowsAutomaticUpdates SUAutomaticallyUpdate SUSendProfileInfo; do
+    plutil -insert "$setting" -bool false "$plist"
+  done
   plutil -insert UTImportedTypeDeclarations -json '[{"UTTypeIdentifier":"net.daringfireball.markdown","UTTypeDescription":"Markdown 文稿","UTTypeConformsTo":["public.plain-text"],"UTTypeTagSpecification":{"public.filename-extension":["md","markdown"],"public.mime-type":["text/markdown"]}}]' "$target/Contents/Info.plist"
   plutil -insert CFBundleDocumentTypes -json '[{"CFBundleTypeName":"Markdown 文稿","CFBundleTypeRole":"Editor","LSHandlerRank":"Alternate","LSItemContentTypes":["net.daringfireball.markdown"],"CFBundleTypeExtensions":["md","markdown"]}]' "$target/Contents/Info.plist"
 fi
 plutil -lint "$target/Contents/Info.plist"
 codesign --force --sign - --timestamp=none "$target"
-codesign --verify --strict "$target"
+codesign --verify --deep --strict "$target"
 echo "$target"

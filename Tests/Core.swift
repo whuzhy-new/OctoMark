@@ -117,6 +117,12 @@ struct CoreTest {
             try check(copy.text==sample && copy.skipped==0 && copy.count==0,"跳过非图片语法 \(sample.debugDescription)")
         }
         let long = (1...1100).map { "## 第 \($0) 节\n\n- [ ] 正文\n" }.joined(separator:"\n")
+        let chapters="# 总览\n### 甲\n小节\n#### 细节\n### 甲\n末尾\n# 下一章"
+        let toc=DocumentIndex.make(chapters)
+        let branch=toc.outline[1]
+        try check(toc.visibleOutline(folded:[branch.id]).map(\.heading.line)==[0,1,4,6],"大纲折叠只影响本分支，跳级标题与重名标题独立")
+        try check(toc.section(branch.id,in:chapters)=="### 甲\n小节\n#### 细节\n","复制整节包含下级内容，止于同级标题")
+        try check(DocumentIndex.make("前言\n\n"+chapters).outline[1].id==branch.id,"标题之前插入正文保留分支身份")
         try check(DocumentIndex.make(long).headings.count == 1100 && DocumentIndex.make(long).taskTotal==1100,"千节长文目录和任务索引")
         print("\(count) checks passed")
     }

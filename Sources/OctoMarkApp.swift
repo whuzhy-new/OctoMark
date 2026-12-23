@@ -26,6 +26,14 @@ final class Lifecycle:NSObject,NSApplicationDelegate {
         #if OCTOMARK_QA
         for window in NSApp.windows where window.canBecomeMain { window.title = "OctoMark · 走查" }
         QAController.runIfRequested(app)
+        #else
+        AppUpdates.shared.start {
+            guard app.flushAll() else {
+                app.fail("有草稿未能保存。请先处理文稿中的保存提示，再安装更新。")
+                return false
+            }
+            return true
+        }
         #endif
     }
     func application(_ application:NSApplication,open urls:[URL]) {
@@ -71,6 +79,8 @@ struct NativeCommands: Commands {
             if let doc = app.active { Menu("导出与复制"){ ExportMenu(app:app,doc:doc) }.disabled(disabled) }
         }
         CommandGroup(replacing:.appSettings) {
+            CheckForUpdatesButton().disabled(app.modal != nil)
+            Divider()
             Button("设置…"){app.modal = .preferences}.keyboardShortcut(",").disabled(app.modal != nil)
         }
         CommandGroup(replacing:.printItem){

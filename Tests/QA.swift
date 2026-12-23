@@ -2,6 +2,14 @@ import SwiftUI
 import WebKit
 @MainActor enum QAController {
     static func runIfRequested(_ app:Workspace) {
+        if ProcessInfo.processInfo.arguments.contains("--motion") {
+            Task { @MainActor in
+                do { try await MotionChecks.run(app) }
+                catch { print("MOTION FAIL",error.localizedDescription) }
+                NSApp.terminate(nil)
+            }
+            return
+        }
         if ProcessInfo.processInfo.arguments.contains("--test") {
             Task { @MainActor in
                 do { try await Integration(app).run() }
