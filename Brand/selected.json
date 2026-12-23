@@ -1,0 +1,9 @@
+{
+  "set": "B",
+  "name": "折页",
+  "primary": "#b53724",
+  "ink": "#353333",
+  "display": "Lora",
+  "document": "系统字体、宋体或等宽",
+  "source": "octomark/kit/B"
+}

@@ -1,0 +1,66 @@
+import SwiftUI
+
+extension Workspace {
+    func performHistory(redo:Bool) {
+        let responder = NSApp.keyWindow?.firstResponder
+        // Standard AppKit fields (sheet names, search, replacement) keep their own history.
+        let isField = (responder as? NSTextView)?.isFieldEditor == true || modal != nil
+        let manager = isField ? responder?.undoManager : active?.undo
+        if redo {manager?.redo()} else {manager?.undo()}
+    }
+    func format(_ action: EditAction) {
+        guard let doc = active else { return }
+        if doc.mode == .read { setMode(.edit) }
+        let change = MarkdownEdit.apply(action,text:doc.text,selection:doc.selection)
+        if let editor = doc.editor { editor.apply(change) }
+        else {
+            applyBuffer(doc,edit:change)
+            DispatchQueue.main.async { doc.editor?.focus() }
+        }
+    }
+    func toggleTask(line:Int,checked:Bool) {
+        guard let doc = active,var edit = MarkdownEdit.toggle(doc.text,line:line,checked:checked) else { return }
+        edit.selection = doc.selection
+        if let editor = doc.editor { editor.apply(edit,refocus:false,reveal:false) }
+        else { applyBuffer(doc,edit:edit) }
+    }
+    func askLink() {
+        guard let d = active else { return }
+        newLinkText = (d.text as NSString).substring(with:MarkdownEdit.safe(d.selection,in:d.text))
+        modal = .link
+    }
+    func beginFind(replace:Bool = false) {
+        guard let doc = active else { return }
+        if replace && doc.mode == .read { setMode(.edit) }
+        let selected = (doc.text as NSString).substring(with:MarkdownEdit.safe(doc.selection,in:doc.text))
+        if !selected.isEmpty && selected.utf16.count<120 && !selected.contains("\n") && doc.mode != .read { doc.query = selected }
+        doc.findShown = true
+        doc.replaceShown = replace
+        DispatchQueue.main.async { self.find(0); NotificationCenter.default.post(name:.focusFind,object:nil) }
+    }
+    func find(_ delta:Int) {
+        guard let doc = active else { return }
+        if doc.mode == .read { doc.reader?.find(delta) }
+        else { doc.editor?.find(delta) }
+    }
+    func endFind() {
+        guard let doc = active else { return }
+        doc.findShown = false
+        doc.editor?.clearSearch()
+        doc.reader?.clearFind()
+        doc.editor?.focus()
+    }
+    func cycleTab(_ direction:Int) {
+        guard let active,let i = docs.firstIndex(where:{ $0 === active }),docs.count>1 else { return }
+        activate(docs[(i+docs.count+direction)%docs.count])
+    }
+    func dismissFocus() {
+        if floatingOutline { floatingOutline = false; return }
+        if active?.findShown == true { endFind() }
+        else if focus { focus = false }
+        else if toast != nil { toast = nil }
+    }
+}
+extension Notification.Name {
+    static let focusFind = Notification.Name("OctoMark.focusFind")
+}

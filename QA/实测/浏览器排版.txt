@@ -1,0 +1,44 @@
+browser Chrome started
+document loaded
+parsed
+Chromium {
+  titles: 1,
+  check: 1,
+  list: 2,
+  code: 1,
+  refs: 1,
+  wiki: 1,
+  math: 2,
+  table: 2,
+  diagram: 1,
+  diag: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 231.18 86.45" width="231.18" height="86.45" style="--bg:#ffffff;--fg:#251815;',
+  alert: 1,
+  local: 1,
+  blocked: 1,
+  scripts: 0,
+  bad: 0,
+  width: 860
+} []
+Typeset, local resources, scroll, search, width, script and export checks passed.
+browser WebKit started
+document loaded
+parsed
+WebKit {
+  titles: 1,
+  check: 1,
+  list: 2,
+  code: 1,
+  refs: 1,
+  wiki: 1,
+  math: 2,
+  table: 2,
+  diagram: 1,
+  diag: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 231.18 86.45" width="231.18" height="86.45" style="--bg:#ffffff;--fg:#251815;',
+  alert: 1,
+  local: 1,
+  blocked: 1,
+  scripts: 0,
+  bad: 0,
+  width: 860
+} []
+Typeset, local resources, scroll, search, width, script and export checks passed.

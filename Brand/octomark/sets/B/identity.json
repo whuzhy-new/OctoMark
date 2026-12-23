@@ -1,0 +1,363 @@
+{
+  "schema": "brand-identity/identity@1",
+  "brand": {
+    "name": "OctoMark",
+    "tagline": "Markdown 编辑器与阅读器",
+    "languages": [
+      "en"
+    ],
+    "doc_lang": "zh",
+    "sector": "原生 Markdown 编辑器和阅读器",
+    "numbers": true,
+    "copy": {
+      "sentence": {
+        "en": "Open a Markdown file and pick up where you left off.",
+        "zh": "打开本地文稿，从上次读到的地方继续。"
+      },
+      "nav": [
+        "文稿",
+        "大纲",
+        "收藏"
+      ],
+      "cta": "新建文稿"
+    }
+  },
+  "set": {
+    "id": "B",
+    "name": "折页",
+    "recommended": false,
+    "mechanism": "打开的书页中留出一道书签，衬线字标和朱印色延续纸本读物的样式。",
+    "expression_move": "书签以缺口留在右页。",
+    "differs_by": "与 Typora 的字母标识相比，用书页的中缝表现并排阅读。"
+  },
+  "axes": {
+    "warm_cool": -2,
+    "playful_serious": 2,
+    "quiet_loud": 0
+  },
+  "components": {
+    "logo": {
+      "mode": "new",
+      "status": "proposed",
+      "source": null,
+      "sha256": null
+    },
+    "type": {
+      "mode": "new",
+      "status": "proposed",
+      "source": null,
+      "sha256": null
+    },
+    "palette": {
+      "mode": "new",
+      "status": "proposed",
+      "source": null,
+      "sha256": null
+    }
+  },
+  "type": {
+    "pairing_mode": "contrast",
+    "display": {
+      "family": "Lora",
+      "source": "google",
+      "license": "OFL-1.1",
+      "weights": [
+        700
+      ],
+      "location": {
+        "wght": 700
+      },
+      "features": [],
+      "case": "as-is",
+      "tracking": -25,
+      "fallback": "Georgia, serif",
+      "file": null
+    },
+    "text": {
+      "family": "Open Sans",
+      "source": "google",
+      "license": "OFL-1.1",
+      "weights": [
+        400,
+        600
+      ],
+      "location": {},
+      "features": [
+        "tnum"
+      ],
+      "case": "as-is",
+      "tracking": 0,
+      "fallback": "system-ui, sans-serif",
+      "file": null
+    },
+    "mono": null
+  },
+  "logo": {
+    "type": "symbol+wordmark",
+    "concept": "两页的折角、书签和中缝组成一枚藏书印。",
+    "symbol": "logo/symbol.svg",
+    "wordmark": {
+      "text": "OctoMark",
+      "role": "display",
+      "location": null,
+      "tracking": -25,
+      "case": "as-is"
+    },
+    "monogram": null,
+    "lockups": [
+      "horizontal",
+      "stacked"
+    ],
+    "colors": {
+      "symbol": "primary",
+      "wordmark": "text"
+    },
+    "tags": [
+      "abstract-geometric"
+    ],
+    "clear_space": {
+      "unit": "cap-height",
+      "multiple": 0.6,
+      "inferred": false
+    },
+    "min_size": {
+      "px": 16,
+      "mm": 6
+    },
+    "ideas": [
+      "将阅读进度做成书页缺口。",
+      "让两页形成连续的 M 字轮廓。",
+      "将八个书角收束成一枚印章。",
+      "在右侧书页裁出书签。"
+    ],
+    "defect": "小图中书脊两侧粘连，将中缝从四格放宽到十二格。",
+    "misuse": [
+      {
+        "do": "stretch"
+      },
+      {
+        "do": "rotate"
+      },
+      {
+        "do": "low-contrast"
+      },
+      {
+        "do": "rearrange"
+      },
+      {
+        "svg": "logo/misuse-1.svg",
+        "label": "不要填平书签缺口"
+      },
+      {
+        "svg": "logo/misuse-2.svg",
+        "label": "不要合并书页中缝"
+      }
+    ]
+  },
+  "palette": "palette.json",
+  "defaults_used": [],
+  "rationale": [
+    {
+      "claim": "两页的折角、书签和中缝组成一枚藏书印。",
+      "evidence": "judgement",
+      "source": "OctoMark 设计走查"
+    }
+  ],
+  "derived": [
+    {
+      "file": "card.png",
+      "requires": [
+        "logo",
+        "type",
+        "palette"
+      ],
+      "inputs_sha256": "fd5a704d8f7a55f1cd06a0846be164238850a443c6dd737bb719fa7fb8effe0b"
+    }
+  ],
+  "audit": {
+    "schema": "brand-identity/audit@1",
+    "passed": true,
+    "counts": {
+      "gate": 0,
+      "warn": 8,
+      "info": 6
+    },
+    "findings": [
+      {
+        "id": "palette.structure.lightness-range",
+        "component": "palette",
+        "severity": "warn",
+        "measured": 20.8,
+        "threshold": 25,
+        "message": "brand and action colours span only Delta L* 20.8; without a clear light/dark step between them the palette reads flat (lightness contrast is the strongest harmony predictor, O'Donovan 2011)",
+        "suggested_fix": {
+          "change": "brand/accent",
+          "how": "move the accent (not a locked brand colour) at least 25 L* away from the primary"
+        },
+        "roles": [
+          "brand",
+          "light.primary",
+          "light.accent"
+        ]
+      },
+      {
+        "id": "palette.contrast.light.border-on-background",
+        "component": "palette",
+        "severity": "info",
+        "measured": 1.25,
+        "threshold": 3.0,
+        "message": "light: border #e9e5e4 on background #ffffff is 1.25:1, below 3.0:1 (borders: dividers are exempt, input outlines need 3:1; WCAG 2, no rounding)",
+        "suggested_fix": {
+          "change": "modes.light.border",
+          "from": "#e9e5e4",
+          "to": "#7d6f6d",
+          "how": "use neutral-500 (same scale)",
+          "ratio_after": 4.81
+        },
+        "roles": [
+          "light.border",
+          "light.background"
+        ]
+      },
+      {
+        "id": "palette.contrast.dark.border-on-background",
+        "component": "palette",
+        "severity": "info",
+        "measured": 1.86,
+        "threshold": 3.0,
+        "message": "dark: border #4c3d3a on background #170c0a is 1.86:1, below 3.0:1 (borders: dividers are exempt, input outlines need 3:1; WCAG 2, no rounding)",
+        "suggested_fix": {
+          "change": "modes.dark.border",
+          "from": "#4c3d3a",
+          "to": "#7d6f6d",
+          "how": "use neutral-500 (same scale)",
+          "ratio_after": 3.99
+        },
+        "roles": [
+          "dark.border",
+          "dark.background"
+        ]
+      },
+      {
+        "id": "palette.harmony.primary-accent",
+        "component": "palette",
+        "severity": "info",
+        "measured": -0.59,
+        "threshold": -0.3,
+        "message": "Ou-Luo two-colour model scores #b53724 + #353333 at -0.59 (negative = less harmonious on a grey CRT test, no context): model signal only; the pairing table in references/pairing.md takes precedence",
+        "suggested_fix": null,
+        "roles": [
+          "light.primary",
+          "light.accent"
+        ]
+      },
+      {
+        "id": "type.display.web-weight",
+        "component": "type",
+        "severity": "info",
+        "measured": 29,
+        "threshold": null,
+        "message": "Lora: ~29 KB WOFF2 for the brief's characters (one variable file, all weights; estimate)",
+        "suggested_fix": null
+      },
+      {
+        "id": "type.text.coverage.en_Latn.extended",
+        "component": "type",
+        "severity": "info",
+        "measured": "101/102",
+        "threshold": "100% auxiliary + punctuation",
+        "message": "Open Sans lacks English auxiliary/punctuation characters: ʻ",
+        "suggested_fix": "fine if the brand never writes them (loanwords, names); else another family"
+      },
+      {
+        "id": "type.text.confusables",
+        "component": "type",
+        "severity": "warn",
+        "measured": 0.923,
+        "threshold": "0.9 (heuristic, uncalibrated)",
+        "message": "Open Sans: I/l look alike at small sizes (IoU 0.92 at 48 px)",
+        "suggested_fix": "try ss01, ss02, ss03, ss04"
+      },
+      {
+        "id": "type.text.web-weight",
+        "component": "type",
+        "severity": "info",
+        "measured": 73,
+        "threshold": null,
+        "message": "Open Sans: ~73 KB WOFF2 for the brief's characters (one variable file, all weights; estimate)",
+        "suggested_fix": null
+      },
+      {
+        "id": "default.terracotta-clay",
+        "component": "cohesion",
+        "severity": "warn",
+        "measured": null,
+        "threshold": null,
+        "message": "matches the AI-defaults list (terracotta-clay) without a brief-grounded reason",
+        "suggested_fix": "justify it in defaults_used[] from the brief, or change it"
+      },
+      {
+        "id": "cohesion.competitor-colour",
+        "component": "cohesion",
+        "severity": "warn",
+        "measured": 9.4,
+        "threshold": 10,
+        "message": "朱砂 #b53724 is ΔE2000 9.4 from typora.io's primary #990000",
+        "suggested_fix": "move lightness or hue until ΔE2000 >= 10, or say why sharing it is deliberate"
+      },
+      {
+        "id": "cohesion.competitor-colour",
+        "component": "cohesion",
+        "severity": "warn",
+        "measured": 3.5,
+        "threshold": 10,
+        "message": "朱砂 #b53724 is ΔE2000 3.5 from macdown.uranusjr.com's accent #bd260d",
+        "suggested_fix": "move lightness or hue until ΔE2000 >= 10, or say why sharing it is deliberate"
+      },
+      {
+        "id": "cohesion.sets-close",
+        "component": "cohesion",
+        "severity": "warn",
+        "measured": [
+          "A–B",
+          "B–C"
+        ],
+        "threshold": "2 axes, 2 steps",
+        "message": "sets too alike on the axes: A–B, B–C differ by 2+ steps on fewer than 2 axes (heuristic)",
+        "suggested_fix": null
+      },
+      {
+        "id": "cohesion.no-default-free-set",
+        "component": "cohesion",
+        "severity": "warn",
+        "measured": null,
+        "threshold": null,
+        "message": "every set uses at least one AI-defaults item; build one set without any",
+        "suggested_fix": null
+      },
+      {
+        "id": "i18n.missing",
+        "component": "card",
+        "severity": "warn",
+        "measured": 37,
+        "threshold": 0,
+        "message": "no zh translation of the tool text; 37 label(s) shown in English",
+        "suggested_fix": "translate assets/i18n/en.json (keep keys and {placeholders}) to zh and save it as <work>/i18n.json with \"_lang\": \"zh\", then re-run"
+      }
+    ],
+    "defaults": {
+      "matched": [
+        "terracotta-clay"
+      ]
+    }
+  },
+  "palette_build": {
+    "strategy": null,
+    "accent": null,
+    "light_bg": "#FFFFFF",
+    "dark_bg": null,
+    "neutral_tint": null,
+    "neutral_chroma": null,
+    "extra": []
+  }
+}

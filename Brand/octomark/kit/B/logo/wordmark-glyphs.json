@@ -1,0 +1,144 @@
+{
+ "units": "wordmark: cap height 100, cap top y=0, baseline y=100, x from the pen origin; index = data-glyph",
+ "text": "OctoMark",
+ "glyphs": [
+  {
+   "index": 1,
+   "char": "O",
+   "x0": 5.0,
+   "x1": 104.86,
+   "pen_x": 0.0,
+   "advance": 109.86,
+   "cap_top": 0,
+   "baseline": 100,
+   "stems": [
+    [
+     6.61,
+     29.3
+    ],
+    [
+     81.29,
+     102.91
+    ]
+   ]
+  },
+  {
+   "index": 2,
+   "char": "c",
+   "x0": 110.71,
+   "x1": 178.43,
+   "pen_x": 106.29,
+   "advance": 74.0,
+   "cap_top": 0,
+   "baseline": 100,
+   "stems": [
+    [
+     110.74,
+     131.63
+    ]
+   ]
+  },
+  {
+   "index": 3,
+   "char": "t",
+   "x0": 179.14,
+   "x1": 237.43,
+   "pen_x": 176.71,
+   "advance": 59.0,
+   "cap_top": 0,
+   "baseline": 100,
+   "stems": [
+    [
+     188.66,
+     209.04
+    ]
+   ]
+  },
+  {
+   "index": 4,
+   "char": "o",
+   "x0": 236.57,
+   "x1": 308.57,
+   "pen_x": 232.14,
+   "advance": 77.29,
+   "cap_top": 0,
+   "baseline": 100,
+   "stems": [
+    [
+     236.59,
+     257.61
+    ],
+    [
+     287.39,
+     308.55
+    ]
+   ]
+  },
+  {
+   "index": 5,
+   "char": "M",
+   "x0": 312.57,
+   "x1": 438.71,
+   "pen_x": 305.86,
+   "advance": 137.71,
+   "cap_top": 0,
+   "baseline": 100,
+   "stems": [
+    [
+     322.93,
+     335.06
+    ],
+    [
+     348.93,
+     369.92
+    ],
+    [
+     379.47,
+     391.33
+    ],
+    [
+     408.62,
+     427.95
+    ]
+   ]
+  },
+  {
+   "index": 6,
+   "char": "a",
+   "x0": 444.29,
+   "x1": 512.57,
+   "pen_x": 440.0,
+   "advance": 74.86,
+   "cap_top": 0,
+   "baseline": 100,
+   "stems": []
+  },
+  {
+   "index": 7,
+   "char": "r",
+   "x0": 516.14,
+   "x1": 579.0,
+   "pen_x": 511.29,
+   "advance": 67.29,
+   "cap_top": 0,
+   "baseline": 100,
+   "stems": [
+    [
+     525.57,
+     545.86
+    ]
+   ]
+  },
+  {
+   "index": 8,
+   "char": "k",
+   "x0": 577.71,
+   "x1": 657.29,
+   "pen_x": 575.0,
+   "advance": 84.86,
+   "cap_top": 0,
+   "baseline": 100,
+   "stems": []
+  }
+ ]
+}

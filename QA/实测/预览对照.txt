@@ -1,0 +1,8 @@
+01-read native occluded window / web 54.58 54.25
+test-narrow-covered simulated occluded window / web 56.01 55.01
+test-narrow-visible simulated visible window / web 56.01 55.01
+test-minimum-visible simulated visible window / web 58.41 56.82
+test-warm-covered simulated occluded window / web 57.94 57.41
+test-warm-visible simulated visible window / web 57.94 57.41
+test-night-visible simulated visible window / web 67.41 66.86
+{ total: 7, occluded: 0, failed: 0 }

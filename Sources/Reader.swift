@@ -1,0 +1,328 @@
+import SwiftUI
+import WebKit
+import UniformTypeIdentifiers
+
+/// This WebKit surface is only a document. All navigation, windows, text input,
+/// file operations and commands belong to the SwiftUI application.
+struct Reader: NSViewRepresentable {
+    @ObservedObject var doc: Manuscript
+    @ObservedObject var app: Workspace
+    @Environment(\.colorScheme) var scheme
+    func makeCoordinator() -> ReaderBridge { ReaderBridge(doc:doc,app:app) }
+    func makeNSView(context: Context) -> WKWebView {
+        let view = context.coordinator.create()
+        doc.reader = context.coordinator
+        return view
+    }
+    func updateNSView(_ view: WKWebView, context: Context) {
+        context.coordinator.schedule(scheme:scheme,preferences:app.prefs,compact:doc.mode == .split)
+    }
+    static func dismantleNSView(_ view: WKWebView, coordinator: ReaderBridge) {
+        coordinator.stop()
+    }
+}
+
+@MainActor final class ReaderBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+    let doc: Manuscript
+    unowned let app: Workspace
+    private(set) var web: WKWebView?
+    private var ready = false
+    private var timeout:DispatchWorkItem?
+    private var indicator:DispatchWorkItem?
+    private(set) var hasPresented = false
+    #if OCTOMARK_QA
+    var layoutTimeout:TimeInterval = 12
+    #else
+    private let layoutTimeout:TimeInterval = 12
+    #endif
+    private var lastRevision = -1
+    private var lastURL: URL?
+    private var revision = 0
+    private var renderedDocRevision = -1
+    private var work: DispatchWorkItem?
+    private var prefs = Preferences()
+    private var compact = false
+    private var scheme = ColorScheme.light
+    private var didRequest = false
+    private var awaitingImages = false
+    private var finished = -1
+    private var options: [String:Any] {
+        [
+            "colors":prefs.colors(scheme), "typeface":prefs.typeface.rawValue,
+            "size":prefs.fontSize, "measure":prefs.measure,"leading":prefs.leading,
+            "compact":compact, "dark":prefs.resolved(scheme) == .dark,
+            "remote":prefs.allowRemoteImages, "breaks":prefs.softBreaks
+        ]
+    }
+
+    init(doc: Manuscript, app: Workspace) { self.doc = doc; self.app = app }
+
+    func create() -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        config.userContentController.add(self,name:"documentEvent")
+        let view = WKWebView(frame:.zero,configuration:config)
+        view.allowsMagnification = false
+        view.allowsBackForwardNavigationGestures = false
+        view.navigationDelegate = self
+        web = view
+        NotificationCenter.default.addObserver(self,selector:#selector(visibilityChanged(_:)),name:NSWindow.didChangeOcclusionStateNotification,object:nil)
+        watchLayout()
+        if let path = Bundle.main.resourceURL?.appendingPathComponent("Reader") {
+            view.loadFileURL(path.appendingPathComponent("index.html"),allowingReadAccessTo:path)
+        }
+        return view
+    }
+
+    @objc private func visibilityChanged(_ notification:Notification) {
+        guard let window = notification.object as? NSWindow,window === web?.window,
+              window.occlusionState.contains(.visible),ready,let web else {return}
+        // AppKit can discard backing surfaces of a fully covered window.
+        // Ask for a fresh display without reloading the article or moving the caret.
+        web.needsDisplay = true
+        invoke("window.dispatchEvent(new Event('resize'))")
+    }
+    private func endWatch() {
+        indicator?.cancel()
+        timeout?.cancel()
+        indicator=nil
+        timeout=nil
+    }
+    private func watchLayout() {
+        endWatch()
+        let stamp = revision
+        let pulse = DispatchWorkItem { [weak self] in
+            guard let self,self.web != nil,self.revision==stamp,self.finished != stamp else {return}
+            self.doc.loading = true
+        }
+        let expiry = DispatchWorkItem { [weak self] in
+            guard let self,self.web != nil,self.revision==stamp,self.finished != stamp else {return}
+            self.failLayout()
+        }
+        indicator=pulse
+        timeout=expiry
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.55,execute:pulse)
+        DispatchQueue.main.asyncAfter(deadline:.now()+layoutTimeout,execute:expiry)
+    }
+    private func failLayout() {
+        guard web != nil else {return}
+        endWatch()
+        doc.loading=false
+        doc.renderFailed=true
+    }
+    func stop() {
+        NotificationCenter.default.removeObserver(self)
+        endWatch()
+        work?.cancel()
+        revision += 1
+        web?.configuration.userContentController.removeScriptMessageHandler(forName:"documentEvent")
+        web?.navigationDelegate = nil
+        web?.stopLoading()
+        web = nil
+        ready = false
+        if doc.reader === self {
+            doc.reader = nil
+            DispatchQueue.main.async { [weak doc] in
+                guard let doc,doc.reader==nil else {return}
+                if doc.loading {doc.loading=false}
+                if doc.renderFailed {doc.renderFailed=false}
+            }
+        }
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let root = Bundle.main.resourceURL?.appendingPathComponent("Reader/index.html")
+        let ok = action.request.url?.standardizedFileURL.path == root?.standardizedFileURL.path && action.navigationType == .other
+        decisionHandler(ok ? .allow : .cancel)
+    }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        ready = false
+        failLayout()
+    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard !ready else {return}
+        invoke("return typeof window.paperAPI?.load === 'function'") { [weak self] result in
+            guard let self,self.web != nil,!self.ready else {return}
+            if case .success(let available) = result,available as? Bool == true {
+                self.ready = true
+                self.render()
+            } else {self.failLayout()}
+        }
+    }
+    func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error) {
+        if (error as NSError).code != NSURLErrorCancelled {failLayout()}
+    }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code != NSURLErrorCancelled {failLayout()}
+    }
+    func retry() {
+        work?.cancel()
+        revision += 1
+        ready = false
+        hasPresented = false
+        awaitingImages = false
+        watchLayout()
+        doc.renderFailed = false
+        if let root = Bundle.main.resourceURL?.appendingPathComponent("Reader") {
+            web?.loadFileURL(root.appendingPathComponent("index.html"),allowingReadAccessTo:root)
+        }
+    }
+    func schedule(scheme: ColorScheme, preferences: Preferences, compact: Bool) {
+        // Changes to unrelated controls must not invalidate layout or reset an independent scroll.
+        let redraw = preferences.paper != prefs.paper || preferences.typeface != prefs.typeface ||
+            preferences.fontSize != prefs.fontSize || preferences.measure != prefs.measure ||
+            preferences.leading != prefs.leading || preferences.allowRemoteImages != prefs.allowRemoteImages ||
+            preferences.softBreaks != prefs.softBreaks
+        self.prefs = preferences
+        guard !didRequest || lastRevision != doc.revision || scheme != self.scheme || redraw ||
+                compact != self.compact || lastURL != doc.url else { return }
+        let changedText = didRequest && lastRevision != doc.revision
+        self.compact = compact
+        self.scheme = scheme
+        web?.underPageBackgroundColor = Brand.rgb(preferences.colors(scheme)["bg"]!)
+        didRequest = true
+        lastRevision = doc.revision
+        lastURL = doc.url
+        work?.cancel()
+        guard ready else { return }
+        let operation = DispatchWorkItem { [weak self] in self?.render() }
+        work = operation
+        DispatchQueue.main.asyncAfter(deadline:.now()+(changedText ? 0.105 : 0.01),execute:operation)
+    }
+    func invoke(_ code: String, _ args: [String:Any] = [:], completion: (@MainActor @Sendable (Result<Any,Error>)->Void)? = nil) {
+        web?.callAsyncJavaScript(code,arguments:args,in:nil,in:.page,completionHandler:completion)
+    }
+    private func render() {
+        guard ready else { return }
+        revision += 1
+        let token = revision
+        renderedDocRevision = doc.revision
+        awaitingImages = false
+        doc.renderFailed = false
+        watchLayout()
+        invoke("window.paperAPI.load(value, settings, pos, rev)",["value":doc.text,"settings":options,"pos":doc.position.json,"rev":revision]) { [weak self] status in
+            guard let self, self.revision == token else { return }
+            if case .failure(let error) = status {
+                self.failLayout()
+                NSLog("Typesetting failed: %@",error.localizedDescription)
+            }
+        }
+    }
+    func scroll(to pos: ReadingPosition) {
+        guard ready else { return }
+        invoke("window.paperAPI.move(pos)",["pos":pos.json])
+    }
+    func anchor(_ id: String) {
+        guard ready else { return }
+        invoke("return window.paperAPI.focusAnchor(id)",["id":id]) { [weak self] result in
+            guard let self else { return }
+            self.doc.bookmark = nil
+            if case .success(let ok) = result, (ok as? Bool) != true { self.app.notify("未找到对应的标题") }
+        }
+    }
+    func find(_ delta: Int) {
+        let key = doc.query
+        guard ready else { return }
+        invoke("return window.paperAPI.search(q, exact, delta)",["q":key,"exact":doc.matchCase,"delta":delta]) { [weak self] result in
+            if case .success(let value) = result, self?.doc.query == key,self?.doc.mode == .read,self?.doc.findShown == true { self?.doc.resultText = value as? String ?? "" }
+        }
+    }
+    func clearFind() {
+        if ready { invoke("window.paperAPI.clearSearch()") }
+    }
+    func userContentController(_ userContentController: WKUserContentController,didReceive message: WKScriptMessage) {
+        guard web != nil, message.frameInfo.isMainFrame, let data = message.body as? [String:Any], let type = data["type"] as? String else { return }
+        if ["copy","link","task","image","edit","position","positioned"].contains(type),
+           (app.active !== doc || doc.reader !== self) {return}
+        let token = data["version"] as? Int
+        if let token, token != revision { return }
+        let value = data["value"] as? String ?? ""
+        let line = data["line"] as? Int ?? 0
+        switch type {
+        case "initialized":
+            guard !ready else {return}
+            ready = true
+            render()
+        case "ready":
+            endWatch()
+            hasPresented = true
+            if doc.renderFailed { doc.renderFailed = false }
+            finished = revision
+            doc.loading = false
+            if let id = doc.bookmark { anchor(id) }
+            if doc.findShown && !doc.query.isEmpty && doc.mode == .read { find(0) }
+        case "images":
+            if let paths = data["paths"] as? [String] { images(paths,version:revision) }
+        case "imagesReady": awaitingImages = false
+        case "positioned":
+            // A jump must refresh the visible percentage without scrolling the other pane again.
+            if doc.mode == .read, let metric = data["progress"] as? Double {
+                let value = max(0,min(1,metric))
+                if abs(doc.progress-value)>0.0001 {doc.progress = value}
+            }
+        case "position":
+            guard finished == revision else { return }
+            doc.track(side:.read,line:line,fraction:data["fraction"] as? Double ?? 0,progress:data["progress"] as? Double ?? 0,sync:prefs.syncScroll)
+        case "copy": app.copy(value,message:"代码已复制")
+        case "link": app.follow(value,from:doc,wiki:data["wiki"] as? Bool == true)
+        case "image":
+            if let base64 = value.split(separator:",",maxSplits:1).last, let bytes = Data(base64Encoded:String(base64)), let image = NSImage(data:bytes) {
+                app.previewImage = image
+                app.modal = .image
+            }
+        case "task":
+            if doc.revision == renderedDocRevision { app.toggleTask(line:line,checked:data["checked"] as? Bool == true) }
+            else { render() }
+        case "edit":
+            doc.jump(line:line,select:true)
+            doc.editor?.focus()
+        default: break
+        }
+    }
+
+    private func images(_ paths: [String], version: Int) {
+        let base = doc.url.deletingLastPathComponent()
+        let scope = app.roots.map(\.url).filter { doc.url.isInside($0) }.max { $0.path.count < $1.path.count } ?? base
+        awaitingImages = true
+        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+            var map = [String:String]()
+            var total = 0
+            for path in paths {
+                map[path] = ""
+                guard total <= 64_000_000, let target = path.removingPercentEncoding, !target.hasPrefix("/") else { continue }
+                let url = base.appendingPathComponent(target).normalized
+                guard url.isInside(scope),let encoded = Self.dataURL(url) else { continue }
+                map[path] = encoded
+                total += encoded.utf8.count
+            }
+            let images = map
+            DispatchQueue.main.async {
+                guard let self, self.revision == version else { return }
+                self.invoke("await window.paperAPI.fillImages(map, rev)",["map":images,"rev":version]) { [weak self] _ in
+                    if self?.revision == version { self?.awaitingImages = false }
+                }
+            }
+        }
+    }
+    nonisolated static func dataURL(_ url: URL) -> String? {
+        let ext = url.pathExtension.lowercased()
+        guard ["jpeg","jpg","png","webp","gif","svg","avif"].contains(ext), let mime = UTType(filenameExtension:ext)?.preferredMIMEType,
+              let attr = try? url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey]), attr.isRegularFile == true,
+              let size = attr.fileSize,size < 32_000_000,let bytes = try? Data(contentsOf:url) else { return nil }
+        return "data:\(mime);base64,"+bytes.base64EncodedString()
+    }
+
+    func waitForLayout() async throws {
+        for _ in 0..<160 {
+            if doc.renderFailed { break }
+            if ready && !awaitingImages && finished == revision && renderedDocRevision == doc.revision && revision > 0 { return }
+            try await Task.sleep(nanoseconds:50_000_000)
+        }
+        throw FileFailure("排版尚未完成，请稍后重试。")
+    }
+}
+
+extension ReadingPosition {
+    var json: [String:Any] { ["line":line,"fraction":fraction,"progress":progress] }
+}

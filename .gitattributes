@@ -1,0 +1,8 @@
+# The bundled JS contains literal whitespace significant to grammars.
+Resources/Reader/document.js -diff linguist-generated=true
+Resources/Reader/document.css -diff linguist-generated=true
+Resources/Reader/index.html linguist-generated=true
+Brand/octomark/kit/** linguist-generated=true
+*.png binary
+*.icns binary
+*.pdf binary
