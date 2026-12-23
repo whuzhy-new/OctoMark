@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/whuzhy-new/OctoMark/releases/latest">下载 1.2.0</a> ·
+  <a href="#让-agent-首次安装">让 Agent 安装</a> ·
   <a href="#从源码构建">从源码构建</a> ·
   <a href="Research/Markdown%20应用调研与落地.md">产品调研</a> ·
   <a href="DESIGN.md">设计规范</a> ·
@@ -20,7 +21,21 @@
 
 ## 安装与第一次打开
 
-1. 在 [GitHub Releases](https://github.com/whuzhy-new/OctoMark/releases/latest) 下载 `OctoMark-1.2.0-macos-arm64.zip`。预编译版本适用于搭载 Apple 芯片、运行 macOS 26 或更高版本的 Mac。
+### 让 Agent 首次安装
+
+适用于搭载 Apple 芯片、运行 macOS 26 或更高版本的 Mac。把下面这段话发给能够在这台 Mac 上执行终端命令的 Agent。
+
+> 请在我的 Mac 上首次安装 OctoMark。请将官方仓库的安装脚本 `https://raw.githubusercontent.com/whuzhy-new/OctoMark/main/install.sh` 下载到临时目录。检查脚本来源和内容后，在该目录用普通用户身份执行 `/bin/bash install.sh`。我授权脚本在校验全部通过后，仅移除本次下载的 OctoMark.app 的隔离标记，安装到 `~/Applications` 并打开。若已安装，请保留现有版本。校验失败就停止并告诉我原因。请勿使用 sudo 或更改系统安全设置。完成后请报告版本号和安装位置。
+
+[查看安装脚本](install.sh) · [下载原始脚本](https://raw.githubusercontent.com/whuzhy-new/OctoMark/main/install.sh)
+
+脚本会从最新正式版下载文件，核对 SHA-256、应用标识、版本和代码签名。有 Swift 工具链时，还会用内置公钥验证更新清单和压缩包的 Ed25519 签名。没有工具链时，校验文件须与脚本中预置的发布指纹完全匹配。签名验证失败会直接停止。
+
+当前版本未经过 Apple 公证。只有在信任本仓库时才使用此安装方式。脚本只处理临时目录中通过验证的应用包，保留其他扩展属性。想先检查文件，可以运行 `bash install.sh --verify-only`。如果希望安装后暂不启动，使用 `bash install.sh --no-open`。
+
+### 手动安装
+
+1. 在 [GitHub Releases](https://github.com/whuzhy-new/OctoMark/releases/latest) 下载文件名以 `-macos-arm64.zip` 结尾的安装包。
 2. 解压后把 `OctoMark.app` 放到个人应用程序目录 `~/Applications`。升级前请保存文稿并退出旧版。当前构建使用本机临时签名，未经过 Apple 公证。如果系统拦截下载的副本，可在自己的 Mac 上[从源码构建](#从源码构建)。
 3. 首次启动会打开一篇可编辑的示例文稿。试着勾选第二项任务，按 `⌘2` 看左边的 `- [ ]` 变成 `- [x]`，再按 `⌘Z` 撤销。
 4. 要让 Finder 默认用 OctoMark 打开 Markdown，按 `⌘,` 进入「通用」，在「Markdown 默认应用」点「设为 OctoMark」，按系统提示确认。应用只请求 Markdown 文件类型，覆盖 `.md` 与 `.markdown`，普通 `.txt` 保持原设置。
@@ -139,11 +154,13 @@ node Tools/settings.mjs review1-settings
 
 走查版位于 `QA/OctoMark QA.app`，使用独立的 Bundle ID 和文稿库，未声明 Markdown 文件关联。测试数据只写入专用目录。正式版和走查版可以同时运行。
 
+如需复测首次安装，把同一正式版的 ZIP、`appcast.xml` 和 `SHA256SUMS` 放在同一个目录，运行 `python3 Tools/test-install.py dist/1.2.0/release`，将末尾路径换成该目录。测试使用临时用户目录，模拟下载和启动请求，实际执行签名校验、隔离标记处理和安装。
+
 在有桌面会话的 Mac 上运行 `python3 Tools/test-update.py`，可以用一次性测试密钥和临时应用验证升级。测试只通过本机回环地址传输数据，涵盖已经是最新版本、清单被修改、安装包被修改，以及下载后替换和重启。测试不会改动已安装的 OctoMark。
 
 ### 发布维护
 
-运行 `bash Tools/release.sh 1.2.0` 生成 Apple 芯片版 ZIP、签名的 `appcast.xml` 和 `SHA256SUMS`。发布需要使用与应用内公钥匹配的 Sparkle 密钥。将三份文件一起上传到同一个 GitHub Release 草稿，核对后再设为最新正式版。版本标签使用 `v1.2.0` 这样的格式，并与应用版本一致。独立分支发布自己的应用时，应同时替换 `Tools/sparkle.sh` 中的发布地址、签名公钥和钥匙串账号，并设置自己的应用标识符。
+运行 `bash Tools/release.sh 1.2.0` 生成 Apple 芯片版 ZIP、签名的 `appcast.xml` 和 `SHA256SUMS`。发布需要使用与应用内公钥匹配的 Sparkle 密钥。发布脚本也会刷新 `install.sh` 中的预置指纹。请将该变更一并提交，将三份文件一起上传到同一个 GitHub Release 草稿，核对后再设为最新正式版。版本标签使用 `v1.2.0` 这样的格式，并与应用版本一致。独立分支发布自己的应用时，应同时替换 `Tools/sparkle.sh` 中的发布地址、签名公钥和钥匙串账号，并设置自己的应用标识符。
 
 ## 代码与文档
 

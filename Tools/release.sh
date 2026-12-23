@@ -20,6 +20,7 @@ done
     echo "钥匙串中没有与 OctoMark 更新公钥对应的签名密钥。" >&2
     exit 1
 }
+installer="$PWD/install.sh"
 output="dist/$version/release"
 mkdir "$output"
 archive="OctoMark-$version-macos-arm64.zip"
@@ -53,3 +54,9 @@ XML
 "${signer[@]}" --verify appcast.xml
 shasum -a 256 "$archive" appcast.xml > SHA256SUMS
 shasum -a 256 -c SHA256SUMS
+
+# Pin the verified pair of hashes for first installs on Macs without Xcode.
+fingerprint="$(shasum -a 256 < SHA256SUMS | awk '{print $1}')"
+sed -i '' -E "s/^readonly pinned_sums=[a-f0-9]{64}$/readonly pinned_sums=$fingerprint/" "$installer"
+grep -qx "readonly pinned_sums=$fingerprint" "$installer"
+echo '已更新 install.sh 的首次安装指纹，请将其与本次发行一并提交。'
