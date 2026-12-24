@@ -13,7 +13,10 @@ const math = fs.readFileSync('node_modules/katex/dist/katex.min.css','utf8')
 if(math.includes('url(fonts/')) throw Error('Found unbundled font');
 const palette=JSON.parse(fs.readFileSync('Resources/Palette.json','utf8')).light
 const defaults=Object.entries(palette).map(([name,value])=>'--'+name+':'+value+';').join('')
-fs.writeFileSync(out+'/document.css',math+'\n'+fs.readFileSync('Renderer/Document.css','utf8').replaceAll('/* OCTOMARK_PALETTE */',defaults));
+const styles=fs.readFileSync('Renderer/Styles.css','utf8')
+const css=fs.readFileSync('Renderer/Document.css','utf8')
+  .replaceAll('/* OCTOMARK_PALETTE */',defaults).replace('/* OCTOMARK_STYLES */',styles)
+fs.writeFileSync(out+'/document.css',math+'\n'+css);
 fs.copyFileSync('Renderer/Document.html',out+'/index.html');
 const deps=[...new Set(Object.keys(info.metafile.inputs).filter(x=>x.startsWith('node_modules/')).map(x=>x.split('node_modules/').pop().split('/')[0]))];
 const notices=deps.sort().map(name=>{

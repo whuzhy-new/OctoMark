@@ -1,4 +1,4 @@
-"""Run on macOS with a signed release directory, e.g. dist/1.2.0/release."""
+"""Run on macOS with a signed release directory, e.g. dist/1.2.1/release."""
 from pathlib import Path
 import hashlib
 import os

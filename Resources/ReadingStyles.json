@@ -1,0 +1,23 @@
+[
+  {"id":"octomark","title":"OctoMark","group":"开发文档"},
+  {"id":"openai","title":"OpenAI","group":"开发文档"},
+  {"id":"github","title":"GitHub","group":"开发文档"},
+  {"id":"apple","title":"Apple","group":"开发文档"},
+  {"id":"stripe","title":"Stripe","group":"开发文档"},
+  {"id":"vercel","title":"Vercel","group":"开发文档"},
+  {"id":"notion","title":"Notion","group":"笔记与协作"},
+  {"id":"linear","title":"Linear","group":"笔记与协作"},
+  {"id":"feishu","title":"飞书","group":"笔记与协作"},
+  {"id":"obsidian","title":"Obsidian","group":"笔记与协作"},
+  {"id":"notes","title":"备忘录","group":"笔记与协作"},
+  {"id":"journal","title":"手札","group":"笔记与协作"},
+  {"id":"medium","title":"Medium","group":"长文与出版"},
+  {"id":"press","title":"报刊","group":"长文与出版"},
+  {"id":"folio","title":"典藏","group":"长文与出版"},
+  {"id":"verse","title":"诗集","group":"长文与出版"},
+  {"id":"thesis","title":"论文","group":"长文与出版"},
+  {"id":"report","title":"研报","group":"长文与出版"},
+  {"id":"lesson","title":"讲义","group":"专业工具"},
+  {"id":"blueprint","title":"蓝图","group":"专业工具"},
+  {"id":"terminal","title":"终端","group":"专业工具"}
+]

@@ -31,12 +31,17 @@ struct DialogRouter:View {
 struct SheetTitle:View {
     let text:String
     @Environment(\.dismiss) var dismiss
-    init(_ text:String) { self.text = text }
+    let escapeCloses:Bool
+    init(_ text:String,escapeCloses:Bool = true) {
+        self.text = text
+        self.escapeCloses = escapeCloses
+    }
     var body:some View {
         HStack {
             Text(text).font(.system(size:17,weight:.semibold))
             Spacer()
-            ToolButton("xmark","关闭",size:26) { dismiss() }.keyboardShortcut(.cancelAction)
+            ToolButton("xmark","关闭",size:26) { dismiss() }
+                .keyboardShortcut(escapeCloses ? .cancelAction : nil)
         }
     }
 }

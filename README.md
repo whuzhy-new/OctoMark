@@ -7,7 +7,7 @@
 <p align="center">一款为 macOS 设计的本地 Markdown 编辑器与阅读器。</p>
 
 <p align="center">
-  <a href="https://github.com/whuzhy-new/OctoMark/releases/latest">下载 1.2.0</a> ·
+  <a href="https://github.com/whuzhy-new/OctoMark/releases/latest">下载最新正式版</a> ·
   <a href="#让-agent-首次安装">让 Agent 安装</a> ·
   <a href="#从源码构建">从源码构建</a> ·
   <a href="Research/Markdown%20应用调研与落地.md">产品调研</a> ·
@@ -80,6 +80,23 @@
 
 </details>
 
+## Markdown 渲染风格
+
+**在工具栏打开「排版 → 渲染风格」，或进入「设置 → 外观 → 渲染风格」。** 1.2.1 在 OctoMark 原版之外增加了 20 种风格。点击缩略图即可查看当前文稿的效果。用方向键浏览，按回车或空格应用，按 Esc 返回。
+
+![同一段 Markdown 在 OpenAI、GitHub、Stripe、手札、典藏和终端风格下的实际渲染结果](Documentation/styles.png)
+
+| 适用场景 | 可选风格 |
+| --- | --- |
+| 开发文档 | OctoMark（默认）、OpenAI、GitHub、Apple、Stripe、Vercel |
+| 笔记与协作 | Notion、Linear、飞书、Obsidian、备忘录、手札 |
+| 长文与出版 | Medium、报刊、典藏、诗集、论文、研报 |
+| 专业工具 | 讲义、蓝图、终端 |
+
+**风格适用于所有文稿的阅读和分屏预览，切换时保留 Markdown 原文。** 每种风格都能搭配白纸、暖纸和夜读。正文字体可跟随风格，也可固定为系统字体、宋体或等宽字体。应用在本机记住选择，点击「恢复默认排版」会一并重置风格、纸色、字体、字号、行距和行宽。
+
+HTML 和 PDF 导出时使用白纸，保留选中的排版风格。各款风格均在本地渲染，产品名称用于标明设计参考。可[查看 21 种风格的排版对照图](Documentation/styles-overview.png)。
+
 ## 保存、草稿与恢复
 
 **「我的文稿」默认自动保存，外部文件默认只存本地草稿。** 打开已有文件夹不会把它复制进文稿库。用 `⌘S` 明确写回外部文件。拖入或粘贴图片时会立即把附件写到文稿同级的 `assets/` 目录，图片链接跟随正文的保存规则。
@@ -122,10 +139,10 @@
 git clone https://github.com/whuzhy-new/OctoMark.git
 cd OctoMark
 bash Tools/build.sh
-open dist/1.2.0/OctoMark.app
+open dist/1.2.1/OctoMark.app
 ```
 
-首次构建时需要下载 Sparkle 框架。脚本会核对指定版本的 SHA-256 和代码签名，后续构建复用本机缓存。已有应用包会被保留。再次构建时可指定新的输出目录，例如 `bash Tools/build.sh dist/local-2 1.2.0`。可通过 `SWIFTC` 和 `SDKROOT` 指定本机编译器及 SDK 路径。
+首次构建时需要下载 Sparkle 框架。脚本会核对指定版本的 SHA-256 和代码签名，后续构建复用本机缓存。已有应用包会被保留。再次构建时可指定新的输出目录，例如 `bash Tools/build.sh dist/local-2 1.2.1`。可通过 `SWIFTC` 和 `SDKROOT` 指定本机编译器及 SDK 路径。
 
 若已具备匹配的 macOS SDK，但命令行默认 Swift 版本过低，可先运行 `bash Tools/prepare-toolchain.sh`。脚本从 [Swift 官方下载站](https://www.swift.org/install/macos/package_installer/)获取 6.2.3 安装包，核对签名后解到 `.build/SwiftToolchain`，约需 8 GB 临时空间，不改系统工具链。
 
@@ -137,6 +154,7 @@ open dist/1.2.0/OctoMark.app
 npm ci
 npm run build
 npx playwright install chromium webkit
+node Tools/style-previews.mjs
 npm test
 ```
 
@@ -154,13 +172,13 @@ node Tools/settings.mjs review1-settings
 
 走查版位于 `QA/OctoMark QA.app`，使用独立的 Bundle ID 和文稿库，未声明 Markdown 文件关联。测试数据只写入专用目录。正式版和走查版可以同时运行。
 
-如需复测首次安装，把同一正式版的 ZIP、`appcast.xml` 和 `SHA256SUMS` 放在同一个目录，运行 `python3 Tools/test-install.py dist/1.2.0/release`，将末尾路径换成该目录。测试使用临时用户目录，模拟下载和启动请求，实际执行签名校验、隔离标记处理和安装。
+如需复测首次安装，把同一正式版的 ZIP、`appcast.xml` 和 `SHA256SUMS` 放在同一个目录，运行 `python3 Tools/test-install.py dist/1.2.1/release`，将末尾路径换成该目录。测试使用临时用户目录，模拟下载和启动请求，实际执行签名校验、隔离标记处理和安装。
 
 在有桌面会话的 Mac 上运行 `python3 Tools/test-update.py`，可以用一次性测试密钥和临时应用验证升级。测试只通过本机回环地址传输数据，涵盖已经是最新版本、清单被修改、安装包被修改，以及下载后替换和重启。测试不会改动已安装的 OctoMark。
 
 ### 发布维护
 
-运行 `bash Tools/release.sh 1.2.0` 生成 Apple 芯片版 ZIP、签名的 `appcast.xml` 和 `SHA256SUMS`。发布需要使用与应用内公钥匹配的 Sparkle 密钥。发布脚本也会刷新 `install.sh` 中的预置指纹。请将该变更一并提交，将三份文件一起上传到同一个 GitHub Release 草稿，核对后再设为最新正式版。版本标签使用 `v1.2.0` 这样的格式，并与应用版本一致。独立分支发布自己的应用时，应同时替换 `Tools/sparkle.sh` 中的发布地址、签名公钥和钥匙串账号，并设置自己的应用标识符。
+运行 `bash Tools/release.sh 1.2.1` 生成 Apple 芯片版 ZIP、签名的 `appcast.xml` 和 `SHA256SUMS`。发布需要使用与应用内公钥匹配的 Sparkle 密钥。发布脚本也会刷新 `install.sh` 中的预置指纹。请将该变更一并提交，将三份文件一起上传到同一个 GitHub Release 草稿，核对后再设为最新正式版。版本标签使用 `v1.2.1` 这样的格式，并与应用版本一致。独立分支发布自己的应用时，应同时替换 `Tools/sparkle.sh` 中的发布地址、签名公钥和钥匙串账号，并设置自己的应用标识符。
 
 ## 代码与文档
 

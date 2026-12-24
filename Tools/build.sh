@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source Tools/sparkle.sh
 prepare_sparkle
-version="${2:-1.2.0}"
+version="${2:-1.2.1}"
 variant="${1:-dist/$version}"
 bin=.build/native
 mkdir -p "$bin" .build/modules

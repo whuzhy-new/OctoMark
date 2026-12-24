@@ -16,7 +16,7 @@
 body{margin:0;font:inherit;background:transparent}
 ::selection{background:color-mix(in srgb,var(--primary) 19%,transparent)}
 #paper{
-  font-family:var(--body); width:min(calc(100% - 112px),var(--measure)); margin:auto;
+  font-family:var(--prose,var(--body)); width:min(calc(100% - 112px),var(--measure)); margin:auto;
   padding:clamp(28px,4.4vw,50px) 0 116px;word-break:normal;overflow-wrap:anywhere;
   line-height:var(--leading);text-rendering:optimizeLegibility;
 }
@@ -71,8 +71,9 @@ p > [data-write]:only-child{display:block}
 }
 @keyframes open-tools{from{opacity:0;transform:translateY(.16rem)}}
 #paper > :first-child {margin-top:0}
-:root[data-type=serif] #paper{font-family:var(--serif)}
-:root[data-type=mono] #paper{font-family:var(--mono)}
+#paper[data-type=system]{font-family:var(--body)}
+#paper[data-type=serif]{font-family:var(--serif)}
+#paper[data-type=mono]{font-family:var(--mono)}
 :root[data-compact=yes] #paper{width:calc(100% - 64px);padding-top:28px}
 h1,h2,h3,h4,h5,h6{
   color:var(--ink);font-weight:680;line-height:1.38;letter-spacing:-.02em;
@@ -168,6 +169,7 @@ pre code{font-size:.84em}
 }
 @media(max-width:820px){#paper{width:calc(100% - 84px)}h1{font-size:1.92em}}
 @media(max-width:550px){#paper,:root[data-compact=yes] #paper{width:calc(100% - 42px);padding-top:22px}h1{font-size:1.7em}h2{font-size:1.3em}}
+/* OCTOMARK_STYLES */
 /* The dedicated WebKit export view uses CSS pixel coordinates for each A4 slice. */
 :root[data-export=pdf]{--size:15px;background:white;--leading:1.68}
 :root[data-export=pdf] #paper{width:100%;max-width:none;padding:2px 1px 3px}

@@ -49,6 +49,7 @@ final class Integration {
         check(title?.contains("OctoMark") == true,"首次载入标题")
         let pixels = try await evaluate(d,"document.images[0].naturalWidth") as? Int
         check((pixels ?? 0)>900,"文稿目录相对图片")
+        try await renderingStyles(d)
         if !ProcessInfo.processInfo.arguments.contains("--no-pdf") { try await export(d) }
         try await copyRichText(d)
         try await preview(d)
@@ -68,6 +69,32 @@ final class Integration {
         app.pasteboard.releaseGlobally()
         print("INTEGRATION PASS")
     }
+    func renderingStyles(_ d:Manuscript) async throws {
+        let source = d.text, revision = d.reader?.testRenderVersion
+        let saved = app.prefs
+        defer { app.prefs = saved }
+        app.prefs.renderStyleID = "unknown"
+        check(app.prefs.renderStyle.id == "octomark","未识别的风格回退为 OctoMark")
+        for style in ReadingStyle.all {
+            app.prefs.renderStyleID = style.id
+            await settle(0.09)
+            let id = try await evaluate(d,"document.querySelector('#paper').dataset.style") as? String
+            check(id == style.id && d.text == source && d.reader?.testRenderVersion == revision,"切换风格不重建正文或修改原文 · "+style.title)
+        }
+        app.prefs.renderStyleID = "openai"
+        app.prefs.paper = .dark
+        let publication = Publication(d,app:app)
+        defer { publication.stop() }
+        try await publication.prepare()
+        let html = try await publication.html()
+        check(html.contains("data-style=\"openai\"") && !html.contains("data-appearance=\"dark\""),"夜读时导出白纸 HTML 并保留 OpenAI 排版")
+        if !ProcessInfo.processInfo.arguments.contains("--no-pdf") {
+            let file = folder.appendingPathComponent("OpenAI.pdf")
+            let printed = try await publication.printDocument(pdf:file)
+            check(printed && PDFDocument(url:file)?.string?.contains("OctoMark") == true,"OpenAI 风格导出可检索 PDF")
+        }
+    }
+
     func export(_ d:Manuscript) async throws {
         print("START EXPORT")
         let p = Publication(d,app:app)
@@ -545,9 +572,13 @@ final class Integration {
             _ = try await evaluate(d,"testKey('Backspace');true")
             await settle(0.06)
             check(d.text=="你好。" && d.selection.location==3,"\(kind)一次退格移除整个分隔符")
-            _ = try await evaluate(d,"testInput('deleteContentBackward');true")
-            await settle(0.06)
-            check(d.text=="你好","\(kind)再退格一次即删除句号")
+            let rendered = try await evaluate(d,"testInput('deleteContentBackward');document.activeElement.textContent") as? String
+            // DOM editing is synchronous. The corresponding native edit arrives via WKScriptMessage.
+            for _ in 0..<40 {
+                if d.text == "你好" {break}
+                await settle(0.015)
+            }
+            check(rendered=="你好" && d.text=="你好" && d.selection.location==2,"\(kind)再退格一次即删除句号")
             d.undo.undo()
             await settle()
         }

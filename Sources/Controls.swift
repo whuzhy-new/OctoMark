@@ -240,8 +240,28 @@ struct FindBar:View {
 
 struct AppearanceEditor:View {
     @ObservedObject var app:Workspace
+    var galleryChanged:(Bool) -> Void = { _ in }
+    @State private var gallery = false
+    @FocusState private var styleFocused:Bool
+
     var body:some View {
-        VStack(alignment:.leading,spacing:17) {
+        PageSwap(key:gallery) {
+            if gallery {
+                StyleGallery(preferences:$app.prefs) {
+                    gallery = false
+                    styleFocused = true
+                }
+            } else { controls }
+        }
+        .frame(height:348,alignment:.top)
+        .onChange(of:gallery,initial:true) { _,active in galleryChanged(active) }
+        #if OCTOMARK_QA
+        .onReceive(NotificationCenter.default.publisher(for:Notification.Name("OctoMark.QA.styles"))) { _ in gallery = true }
+        #endif
+    }
+
+    private var controls: some View {
+        VStack(alignment:.leading,spacing:Brand.gutter) {
             Text("纸张").font(.system(size:Brand.helpSize,weight:.medium)).foregroundStyle(Brand.muted)
             HStack(spacing:9) {
                 ForEach(Paper.allCases) { paper in
@@ -264,10 +284,24 @@ struct AppearanceEditor:View {
                         .motion(Motion.tab,value:selected)
                 }
             }
+            Button { gallery = true } label: {
+                HStack(spacing:Brand.gap) {
+                    Text("渲染风格")
+                    Spacer()
+                    Text(app.prefs.renderStyle.title).foregroundStyle(Brand.accent)
+                    Image(systemName:"chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Brand.muted)
+                }.frame(height:Brand.controlSize).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).focusable(true,interactions:.edit).focused($styleFocused)
+            .onKeyPress(.return) { gallery = true; return .handled }
+            .accessibilityLabel("渲染风格").accessibilityValue(app.prefs.renderStyle.title)
             HStack {
                 Text("正文字体")
                 Spacer()
-                Picker("正文字体",selection:$app.prefs.typeface) { ForEach(Typeface.allCases){Text($0.title).tag($0)} }.labelsHidden().fixedSize()
+                Picker("正文字体",selection:$app.prefs.readingTypeface) {
+                    Text("跟随风格").tag(nil as Typeface?)
+                    ForEach(Typeface.allCases){Text($0.title).tag(Optional($0))}
+                }.labelsHidden().fixedSize()
             }
             HStack {
                 Text("字号")
@@ -279,7 +313,8 @@ struct AppearanceEditor:View {
             HStack { Text("行宽"); Slider(value:$app.prefs.measure,in:520...1080,step:20); Text("\(Int(app.prefs.measure))").monospacedDigit() }
             Button("恢复默认排版"){
                 let defaults = Preferences()
-                app.prefs.typeface = defaults.typeface
+                app.prefs.renderStyleID = defaults.renderStyleID
+                app.prefs.readingTypeface = defaults.readingTypeface
                 app.prefs.paper = defaults.paper
                 app.prefs.measure = defaults.measure
                 app.prefs.leading = defaults.leading

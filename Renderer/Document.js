@@ -123,12 +123,22 @@ function placeholder(el,hint){
   el.replaceWith(span)
 }
 
+// Keep the style on the article so standalone HTML carries it too.
+function setStyle(id){
+  if(article.dataset.style===id)return
+  const at=position()
+  options.style=id
+  article.dataset.style=id
+  dirty=true
+  move(at)
+}
 function colorize(settings){
   for(const [key,value] of Object.entries(settings.colors)) root.style.setProperty('--'+key,value)
   root.style.setProperty('--measure',settings.measure+'px')
   root.style.setProperty('--size',settings.size+'px')
   root.style.setProperty('--leading',String(settings.leading))
-  root.dataset.type=settings.typeface
+  article.dataset.type=settings.typeface
+  article.dataset.style=settings.style||'octomark'
   // Commit the initial palette before enabling transitions. A covered
   // WKWebView can pause the first frame until the window becomes visible.
   if(document.hidden)delete root.dataset.appearance
@@ -316,5 +326,5 @@ function exportBody(){
   return clone.outerHTML
 }
 
-window.paperAPI={selectAll:editor.selectAll,format:editor.format,endEdit:editor.blur,pageLayout,load,move,position,focusAnchor,search,clearSearch,fillImages,exportBody}
+window.paperAPI={selectAll:editor.selectAll,format:editor.format,endEdit:editor.blur,pageLayout,load,setStyle,move,position,focusAnchor,search,clearSearch,fillImages,exportBody}
 send('initialized')

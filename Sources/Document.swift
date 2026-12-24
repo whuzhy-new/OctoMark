@@ -28,8 +28,19 @@ struct ReadingPosition: Codable, Equatable {
 }
 
 struct Preferences: Codable, Equatable {
+    // Optional so shelves written before the style gallery still decode.
+    var renderStyleID: String?
     var paper = Paper.auto
     var typeface = Typeface.system
+    // Keep the existing three font identifiers readable by older releases.
+    private(set) var forceSystemFont: Bool?
+    var readingTypeface: Typeface? {
+        get { typeface == .system && forceSystemFont != true ? nil : typeface }
+        set {
+            typeface = newValue ?? .system
+            forceSystemFont = newValue == .system ? true : nil
+        }
+    }
     var fontSize = 17.0
     var measure = 760.0
     var leading = 1.85

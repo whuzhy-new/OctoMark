@@ -136,6 +136,32 @@ import WebKit
             print("VISIBILITY PASS")
             return
         }
+        if ProcessInfo.processInfo.arguments.contains("--styles") {
+            app.prefs.renderStyleID = "openai"
+            await shot("openai",0.6)
+            let panel = VisibilityProbe(contentRect:NSRect(x:0,y:0,width:318,height:388),styleMask:[.borderless],backing:.buffered,defer:false)
+            panel.isReleasedWhenClosed = false
+            panel.ignoresMouseEvents = true
+            panel.contentView = NSHostingView(rootView:AppearanceEditor(app:app).padding(20).frame(width:318))
+            panel.center()
+            panel.order(.below,relativeTo:0)
+            await wait()
+            await window(panel,name:"style-controls",root:root,app:app)
+            NotificationCenter.default.post(name:Notification.Name("OctoMark.QA.styles"),object:nil)
+            await wait()
+            await window(panel,name:"style-grid",root:root,app:app)
+            app.prefs.paper = .dark
+            app.prefs.renderStyleID = "terminal"
+            panel.contentView = NSHostingView(rootView:AppearanceEditor(app:app).padding(20).frame(width:318).environment(\.colorScheme,.dark))
+            panel.appearance = NSAppearance(named:.darkAqua)
+            await wait()
+            NotificationCenter.default.post(name:Notification.Name("OctoMark.QA.styles"),object:nil)
+            await wait()
+            await window(panel,name:"style-last",root:root,app:app)
+            panel.orderOut(nil)
+            print("STYLES PASS")
+            return
+        }
         if ProcessInfo.processInfo.arguments.contains("--settings") {
             app.modal = .preferences
             await wait(0.82)
@@ -144,6 +170,11 @@ import WebKit
                 NotificationCenter.default.post(name:settingsPage,object:n)
                 await wait(0.46)
                 await window(sheet,name:"settings-\(n)",root:root,app:app)
+                if n == 2 {
+                    NotificationCenter.default.post(name:Notification.Name("OctoMark.QA.styles"),object:nil)
+                    await wait()
+                    await window(sheet,name:"style-gallery",root:root,app:app)
+                }
             }
             app.modal = nil
             await wait()

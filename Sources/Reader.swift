@@ -58,7 +58,8 @@ struct Reader: NSViewRepresentable {
     private var finished = -1
     private var options: [String:Any] {
         [
-            "colors":prefs.colors(scheme), "typeface":prefs.typeface.rawValue,
+            "colors":prefs.colors(scheme), "typeface":prefs.readingTypeface?.rawValue ?? "preset",
+            "style":prefs.renderStyle.id,
             "size":prefs.fontSize, "measure":prefs.measure,"leading":prefs.leading,
             "editable":doc.mode == .read && doc.reader === self && !compact,
             "compact":compact, "dark":prefs.resolved(scheme) == .dark,
@@ -183,13 +184,20 @@ struct Reader: NSViewRepresentable {
     }
     func schedule(scheme: ColorScheme, preferences: Preferences, compact: Bool) {
         // Changes to unrelated controls must not invalidate layout or reset an independent scroll.
-        let redraw = preferences.paper != prefs.paper || preferences.typeface != prefs.typeface ||
+        let redraw = preferences.paper != prefs.paper || preferences.readingTypeface != prefs.readingTypeface ||
             preferences.fontSize != prefs.fontSize || preferences.measure != prefs.measure ||
             preferences.leading != prefs.leading || preferences.allowRemoteImages != prefs.allowRemoteImages ||
             preferences.softBreaks != prefs.softBreaks
+        let styleChanged = preferences.renderStyleID != prefs.renderStyleID
         self.prefs = preferences
         guard !didRequest || lastRevision != doc.revision || scheme != self.scheme || redraw ||
-                compact != self.compact || lastURL != doc.url else { return }
+                compact != self.compact || lastURL != doc.url else {
+            // Restyle the existing document so a search, selection or IME session survives.
+            if ready && styleChanged {
+                invoke("window.paperAPI.setStyle(id)", ["id":preferences.renderStyle.id])
+            }
+            return
+        }
         let changedText = didRequest && lastRevision != doc.revision
         self.compact = compact
         self.scheme = scheme

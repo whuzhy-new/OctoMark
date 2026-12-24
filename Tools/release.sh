@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source Tools/sparkle.sh
 prepare_sparkle
-version="${1:?usage: bash Tools/release.sh 1.2.0}"
+version="${1:?usage: bash Tools/release.sh 1.2.1}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$(uname -m)" == arm64 ]] || exit 2
 app="dist/$version/OctoMark.app"
 if [[ ! -d "$app" ]]; then bash Tools/build.sh "dist/$version" "$version"; fi

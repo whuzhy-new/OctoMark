@@ -80,21 +80,24 @@ private struct SettingsTabs:View {
 struct SettingsPanel:View {
     @ObservedObject var app:Workspace
     @State private var page = SettingsTab.general
+    @State private var showingGallery = false
     @Environment(\.colorScheme) private var scheme
     var body:some View {
         VStack(spacing:0) {
-            SheetTitle("设置").padding(.bottom,12)
+            SheetTitle("设置",escapeCloses:page != .appearance || !showingGallery).padding(.bottom,12)
             SettingsTabs(current:$page)
             PageSwap(key:page) {
                 if page == .about {about}
-                else {
+                else if page == .appearance {
+                    AppearanceEditor(app:app) { showingGallery = $0 }
+                        .padding(.horizontal,6).padding(.top,Brand.gutter)
+                } else {
                     ScrollView {
                         VStack(alignment:.leading,spacing:20) {
                             switch page {
                             case .general: general
                             case .editing: editing
-                            case .appearance: AppearanceEditor(app:app)
-                            case .about: EmptyView()
+                            case .appearance, .about: EmptyView()
                             }
                         }.padding(.horizontal,6).padding(.top,20).padding(.bottom,6)
                     }

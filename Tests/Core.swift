@@ -16,6 +16,23 @@ struct CoreTest {
         defer {try? FileManager.default.removeItem(at:root)}
         let library = Library(root:root)
         try library.prepare(samples:nil)
+        var saved = Shelf()
+        saved.tabs = ["旧版文稿.md"]
+        saved.preferences.paper = .warm
+        saved.preferences.fontSize = 21
+        let encoder = JSONEncoder(), decoder = JSONDecoder()
+        let old = try encoder.encode(saved)
+        try check(!String(decoding:old,as:UTF8.self).contains("renderStyleID") &&
+                  (try decoder.decode(Shelf.self,from:old)).preferences == saved.preferences,"旧版无渲染风格字段时保留纸色和字号")
+        saved.preferences.renderStyleID = "openai"
+        let restored = try decoder.decode(Shelf.self,from:encoder.encode(saved))
+        try check(restored.tabs == saved.tabs && restored.preferences == saved.preferences,"渲染风格随原有文稿设置恢复")
+        var fonts = restored.preferences
+        try check(fonts.readingTypeface == nil,"未指定字体时跟随所选排版")
+        fonts.readingTypeface = .system
+        try check(try decoder.decode(Preferences.self,from:encoder.encode(fonts)).readingTypeface == .system,"手动选择系统字体时单独保存")
+        fonts.readingTypeface = nil
+        try check(fonts == restored.preferences,"恢复风格推荐字体不改变原有设置")
         let s = "# 中英 text 🐙\n\n## Line 2\n\n```md\n# 假标题\n```\n\n- [x] 完成\n- [ ] 未完成\n\n标题 3\n---\n"
         let index = DocumentIndex.make(s)
         try check(index.headings.map(\.line) == [0,2,11],"大纲忽略围栏中的伪标题并识别 Setext")

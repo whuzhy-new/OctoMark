@@ -14,7 +14,7 @@ mkdir -p .build
 staging="$(mktemp -d .build/SwiftDownload.XXXXXX)"
 trap 'rm -rf "$staging"' EXIT
 url="https://download.swift.org/swift-$version-release/xcode/swift-$version-RELEASE/swift-$version-RELEASE-osx.pkg"
-echo "将在项目内下载并展开 Swift $version，预计临时占用 8 GB。"
+echo "将在项目内下载并展开 Swift ${version}，预计临时占用 8 GB。"
 curl --proto '=https' --proto-redir '=https' --location --retry 2 --fail --output "$staging/Swift.pkg" "$url"
 LC_ALL=C pkgutil --check-signature "$staging/Swift.pkg" | tee "$staging/signature.txt"
 grep -Fq 'Developer ID Installer: Swift Open Source' "$staging/signature.txt" || {

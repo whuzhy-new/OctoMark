@@ -188,7 +188,7 @@ struct WindowTools: ToolbarContent {
             }
             if !app.focus {
                 ToolbarItemGroup(placement:.primaryAction) {
-                    Button("排版",systemImage:"textformat.size") { showStyle.toggle() }.help("字体与外观")
+                    Button("排版",systemImage:"textformat.size") { showStyle.toggle() }.help("渲染风格、字体与外观")
                         .popover(isPresented:$showStyle,arrowEdge:.bottom) {
                             AppearanceEditor(app:app).padding(20).frame(width:318)
                         }

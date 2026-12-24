@@ -5,7 +5,7 @@ variant="${1:-user}"
 build="${2:-.build/native/OctoMark}"
 source Tools/sparkle.sh
 prepare_sparkle
-version="${3:-1.2.0}"
+version="${3:-1.2.1}"
 if [[ "$variant" == "qa" ]]; then
   name="OctoMark QA"; bundle="studio.octomark.mac.qa"; target="QA/$name.app"
 else
