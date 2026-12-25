@@ -8,6 +8,7 @@ struct ToolButton: View {
     let disclosure: Bool
     let perform: () -> Void
     @State private var hovered = false
+    @FocusState private var focused:Bool
     @Environment(\.isEnabled) var enabled
     init(_ icon:String,_ name:String,active:Bool = false,size:CGFloat = Brand.controlSize,disclosure:Bool = false,perform:@escaping ()->Void) {
         self.icon = icon
@@ -24,10 +25,10 @@ struct ToolButton: View {
                 .font(.system(size:Brand.textSize,weight:.medium))
                 .frame(width:size,height:size)
                 .foregroundStyle(active ? Brand.accent : Color.primary)
-                .background(active ? Brand.accent.opacity(0.12) : (hovered && enabled ? Color.primary.opacity(0.075) : .clear),in:RoundedRectangle(cornerRadius:Brand.smallRadius))
+                .background(focused ? Brand.muted.opacity(0.16) : active ? Brand.accent.opacity(0.12) : (hovered && enabled ? Color.primary.opacity(0.075) : .clear),in:RoundedRectangle(cornerRadius:Brand.smallRadius))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).opacity(enabled ? 1 : 0.38)
+        .buttonStyle(.plain).focused($focused).opacity(enabled ? 1 : 0.38)
         .help(name).accessibilityLabel(name).onHover { hovered = $0 }
         .motion(Motion.hover,value:hovered)
         .motion(Motion.tab,value:active)

@@ -102,9 +102,11 @@ struct MainWindow: View {
         .navigationSplitViewStyle(.balanced)
         .frame(minWidth:740,minHeight:490)
         .tint(Brand.accent)
+        .focusEffectDisabled()
         .preferredColorScheme(app.prefs.appearance)
         .sheet(item:$app.modal) { modal in
             DialogRouter(app:app,modal:modal)
+                .focusEffectDisabled()
                 .tint(Brand.accent).preferredColorScheme(app.prefs.appearance)
         }
         .onAppear { app.launch() }

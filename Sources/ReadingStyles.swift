@@ -117,9 +117,11 @@ struct StyleGallery: View {
 
     private func tile(_ style:ReadingStyle) -> some View {
         let selected = preferences.renderStyle.id == style.id
+        let browsing = focused == style.id && !selected
         let shape = RoundedRectangle(cornerRadius:Brand.radius,style:.continuous)
         let paper = preferences.resolved(scheme)
         return Button {
+            focused = style.id
             preferences.renderStyleID = style.id
         } label: {
             VStack(spacing:Brand.gap/2) {
@@ -129,11 +131,11 @@ struct StyleGallery: View {
                     } else { Text("Aa 书页").font(.headline).frame(maxWidth:.infinity) }
                 }
                 .clipShape(shape)
-                .overlay(shape.strokeBorder(selected ? Brand.accent : hover == style.id ? Brand.muted : Color.secondary.opacity(0.32),
-                                             lineWidth:selected ? 2 : 1))
+                .overlay(shape.strokeBorder(selected ? Brand.accent : browsing || hover == style.id ? Brand.muted : Color.secondary.opacity(0.32),
+                                             lineWidth:selected || browsing ? 2 : 1))
                 HStack(spacing:Brand.gap/2) {
                     if selected {Image(systemName:"checkmark").font(.caption.weight(.bold))}
-                    Text(style.title).lineLimit(1)
+                    Text(style.title).lineLimit(1).underline(browsing)
                 }
                 .font(.system(size:Brand.helpSize,weight:selected ? .semibold : .regular))
                 .foregroundStyle(selected ? Brand.accent : .primary)
@@ -145,6 +147,7 @@ struct StyleGallery: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
         .focusable(true,interactions:.edit)
         .focused($focused,equals:style.id)
+        .focusEffectDisabled()
         .onMoveCommand { move($0,from:style) }
         .onKeyPress(keys:[.return,.space]) { _ in
             preferences.renderStyleID = style.id

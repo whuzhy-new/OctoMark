@@ -54,6 +54,39 @@ import WebKit
         }
         return false
     }
+    // Send key events only to this isolated sheet, never to another application.
+    static func checkStyleFocus(_ sheet:NSWindow,root:URL,app:Workspace) async throws {
+        func key(_ code:UInt16,_ text:String,_ flags:NSEvent.ModifierFlags = []) async throws {
+            for kind in [NSEvent.EventType.keyDown, .keyUp] {
+                guard let event = NSEvent.keyEvent(with:kind,location:.zero,modifierFlags:flags,
+                    timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:sheet.windowNumber,
+                    context:nil,characters:text,charactersIgnoringModifiers:text,isARepeat:false,keyCode:code)
+                    else {throw FileFailure("无法创建键盘事件")}
+                sheet.sendEvent(event)
+            }
+            await wait(0.3)
+        }
+        let original = app.prefs.renderStyle.id
+        try await key(124,"\u{F703}",[.function,.numericPad])
+        guard app.prefs.renderStyle.id == original else {throw FileFailure("方向键提前应用了风格")}
+        await window(sheet,name:"focus-right",root:root,app:app)
+        try await key(36,"\r")
+        guard app.prefs.renderStyle.id == "openai" else {throw FileFailure("方向键后无法用回车确认风格")}
+        await window(sheet,name:"focus-selected",root:root,app:app)
+        try await key(123,"\u{F702}",[.function,.numericPad])
+        try await key(49," ")
+        guard app.prefs.renderStyle.id == original else {throw FileFailure("空格无法确认风格")}
+        app.prefs.paper = .dark
+        await wait()
+        await window(sheet,name:"focus-dark",root:root,app:app)
+        app.prefs.paper = .light
+        await wait()
+        try await key(53,"\u{1B}")
+        await wait(0.25)
+        guard app.modal == .preferences else {throw FileFailure("返回时误关设置")}
+        await window(sheet,name:"focus-back",root:root,app:app)
+        print("STYLE KEYBOARD PASS")
+    }
     static func tour(_ app:Workspace) async throws {
         let root = app.library.root.appendingPathComponent("Screens")
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
@@ -174,10 +207,25 @@ import WebKit
                     NotificationCenter.default.post(name:Notification.Name("OctoMark.QA.styles"),object:nil)
                     await wait()
                     await window(sheet,name:"style-gallery",root:root,app:app)
+                    if ProcessInfo.processInfo.arguments.contains("--keyboard") {
+                        try await checkStyleFocus(sheet,root:root,app:app)
+                    }
                 }
             }
             app.modal = nil
             await wait()
+            if ProcessInfo.processInfo.arguments.contains("--keyboard") {
+                app.beginFind(replace:true)
+                await wait()
+                await window(win,name:"field-find",root:root,app:app)
+                app.endFind()
+                app.modal = .link
+                await wait()
+                guard let link = win.attachedSheet else {throw FileFailure("没有链接窗口")}
+                await window(link,name:"field-link",root:root,app:app)
+                app.modal = nil
+                await wait()
+            }
             print("SETTINGS PASS")
             return
         }

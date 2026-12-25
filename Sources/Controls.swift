@@ -195,18 +195,50 @@ struct SelectionFormattingBar: View {
     }
 }
 
+// A rounded macOS field draws its own AppKit focus ring. Keep the native
+// editor and use a single inset stroke for both idle and focused states.
+private struct PaperField:ViewModifier {
+    let focus:FocusState<Bool>.Binding
+    @Environment(\.controlSize) private var size
+    func body(content:Content) -> some View {
+        let large = size == .large
+        let shape = RoundedRectangle(cornerRadius:large ? Brand.radius : Brand.smallRadius,style:.continuous)
+        content
+            .textFieldStyle(.plain)
+            .focused(focus)
+            .padding(.horizontal,large ? 10 : 7)
+            .frame(minHeight:large ? 32 : 24)
+            .background {
+                shape.fill(Color(nsColor:.textBackgroundColor).opacity(0.84))
+                    .onTapGesture { focus.wrappedValue = true }
+            }
+            .overlay {
+                shape.strokeBorder(focus.wrappedValue ? Brand.accent : Brand.muted.opacity(0.3),lineWidth:1)
+                    .allowsHitTesting(false)
+            }
+            .motion(Motion.hover,value:focus.wrappedValue)
+    }
+}
+
+extension View {
+    func paperField(_ focus:FocusState<Bool>.Binding) -> some View {
+        modifier(PaperField(focus:focus))
+    }
+}
+
 struct FindBar:View {
     @ObservedObject var app:Workspace
     @ObservedObject var doc:Manuscript
     @FocusState var focus:Bool
+    @FocusState private var replaceFocus:Bool
     var body:some View {
         VStack(spacing:0) {
             HStack {
                 ToolButton("chevron.right",doc.replaceShown ? "收起替换" : "展开替换",active:doc.replaceShown,size:24,disclosure:true) {
                     doc.replaceShown.toggle()
                 }
-                TextField("查找",text:$doc.query).focused($focus)
-                    .textFieldStyle(.roundedBorder).onSubmit{app.find(1)}
+                TextField("查找",text:$doc.query).paperField($focus)
+                    .onSubmit{app.find(1)}
                     .onChange(of:doc.query){app.find(0)}
                 Text(doc.query.isEmpty ? "" : doc.resultText).font(.caption.monospacedDigit()).foregroundStyle(Brand.muted).lineLimit(1)
                 Button("Aa"){doc.matchCase.toggle();app.find(0)}.buttonStyle(.plain).fontWeight(.semibold)
@@ -218,7 +250,7 @@ struct FindBar:View {
             }
             Fold(expanded:doc.replaceShown) {
                 HStack {
-                    TextField("替换为",text:$doc.replacement).textFieldStyle(.roundedBorder)
+                    TextField("替换为",text:$doc.replacement).paperField($replaceFocus)
                     Group {
                         Button("替换"){app.replaceFound(all:false)}
                         Button("全部替换"){app.replaceFound(all:true)}
@@ -256,6 +288,7 @@ struct AppearanceEditor:View {
             } else { controls }
         }
         .frame(height:348,alignment:.top)
+        .focusEffectDisabled()
         .onChange(of:gallery,initial:true) { _,active in galleryChanged(active) }
         #if OCTOMARK_QA
         .onReceive(NotificationCenter.default.publisher(for:Notification.Name("OctoMark.QA.styles"))) { _ in gallery = true }
@@ -293,6 +326,8 @@ struct AppearanceEditor:View {
                     Text(app.prefs.renderStyle.title).foregroundStyle(Brand.accent)
                     Image(systemName:"chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Brand.muted)
                 }.frame(height:Brand.controlSize).contentShape(Rectangle())
+                    .background(styleFocused ? Brand.muted.opacity(0.09) : .clear,
+                                in:.rect(cornerRadius:Brand.smallRadius))
             }
             .buttonStyle(.plain).focusable(true,interactions:.edit).focused($styleFocused)
             .onKeyPress(.return) { gallery = true; return .handled }

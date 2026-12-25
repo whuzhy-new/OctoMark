@@ -24,6 +24,11 @@ body{margin:0;font:inherit;background:transparent}
   cursor:text;outline:none;caret-color:var(--primary);white-space:pre-wrap;
 }
 @media screen {
+  /* Keep keyboard navigation visible independently of the document theme. */
+  :focus-visible:not([contenteditable],#paper){
+    outline:2px solid var(--focus);outline-offset:2px
+  }
+  :is(pre,.table-wrap,.diagram,.equation):focus-visible{outline-offset:-2px}
   /* One native selection can span otherwise independent editing hosts. */
   :root[data-wide-selection] #paper{outline:none}
   :root[data-wide-selection] [data-write]{-webkit-user-modify:inherit}

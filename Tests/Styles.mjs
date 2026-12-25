@@ -67,6 +67,26 @@ for(const engine of engines){
                 css('h2').borderLeft,css('h2').borderBottom,css('h2').backgroundColor,css('blockquote').padding,
                 css('blockquote').border,css('p').fontFamily,css('p').margin,css('pre').padding].join('|')})
           }
+          // Native blue keyboard outlines must not leak into the article.
+          const probe=document.createElement('span')
+          probe.style.color=settings.colors.focus
+          document.body.append(probe)
+          const expected=getComputedStyle(probe).color
+          probe.remove()
+          for(const {id} of catalog){
+            paperAPI.setStyle(id)
+            for(const selector of ['a','.task input','.copy','.wrap']){
+              const node=el(selector)
+              node.focus({preventScroll:true})
+              if(document.activeElement!==node || css(selector).outlineStyle!=='solid' || css(selector).outlineColor!==expected)
+                throw Error(id+' '+selector+' 键盘焦点样式不匹配 '+css(selector).outline)
+            }
+          }
+          if(settings.editable){
+            const host=el('[data-write][contenteditable]')
+            host.focus({preventScroll:true})
+            if(getComputedStyle(host).outlineStyle!=='none')throw Error('正文编辑区出现额外边框')
+          }
           return results
         },{settings:{...options,typeface:"preset",colors,compact,editable:!compact,dark:paper==='dark'},value,catalog})
         assert.equal(new Set(results.map(r=>r.layout)).size,catalog.length,'All styles have distinct layouts')
@@ -101,6 +121,6 @@ for(const engine of engines){
     },{options,value,catalog,colors:palettes.light})
     assert.ok(fonts.preset>1 && fonts.system===1 && fonts.serif===1 && fonts.mono===1,'正文字体选择优先于风格')
     assert.deepEqual(errors,[])
-    console.log(engine.name+' 21 种风格 × 3 种纸色 × 阅读与分屏通过，含对比度、滚动、排版、查找和 HTML 导出')
+    console.log(engine.name+' 21 种风格 × 3 种纸色 × 阅读与分屏通过，含键盘焦点、对比度、滚动、排版、查找和 HTML 导出')
   } finally {await browser.close()}
 }

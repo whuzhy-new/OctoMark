@@ -76,6 +76,7 @@ struct Reader: NSViewRepresentable {
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.userContentController.add(self,name:"documentEvent")
         let view = ReadingWebView(frame:.zero,configuration:config)
+        view.focusRingType = .none
         view.bridge = self
         view.allowsMagnification = false
         view.allowsBackForwardNavigationGestures = false

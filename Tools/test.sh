@@ -31,7 +31,7 @@ if [[ "${1:-}" == "tour" ]]; then
     run_qa tabs "TABS PASS" --tour --tabs
     run_qa tour "TOUR PASS" --tour
     run_qa theme "HEADER PASS" --tour --tabs --header
-    run_qa settings "SETTINGS PASS" --tour --settings
+    run_qa settings "SETTINGS PASS" --tour --settings --keyboard
     run_qa styles "STYLES PASS" --tour --styles
 fi
 echo "通过，测试输出位于 .build/checks/$stamp-*"

@@ -70,7 +70,7 @@ struct NameDialog:View {
         VStack(alignment:.leading,spacing:17) {
             Text(folder ? "新建文件夹" : "重命名文稿").font(.headline)
             TextField(folder ? "文件夹名称" : "文件名",text:$value)
-                .focused($focus).textFieldStyle(.roundedBorder).controlSize(.large).onSubmit(commit)
+                .paperField($focus).controlSize(.large).onSubmit(commit)
             if !error.isEmpty { Text(error).foregroundStyle(.red).font(.callout).transition(.opacity) }
             CommitBar(label:folder ? "新建" : "重命名",disabled:value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,save:commit)
         }.motion(Motion.appear,value:error.isEmpty).padding(Brand.sheetPadding).frame(width:398).onAppear {
@@ -90,17 +90,18 @@ struct LinkDialog:View {
     @State var label = ""
     @State var url = ""
     @FocusState var focus:Bool
+    @FocusState private var labelFocus:Bool
     var body:some View {
         VStack(alignment:.leading,spacing:16) {
             Text("插入链接").font(.headline)
-            TextField("显示文字",text:$label)
-            TextField("网址、相对路径或 #标题",text:$url).focused($focus)
+            TextField("显示文字",text:$label).paperField($labelFocus)
+            TextField("网址、相对路径或 #标题",text:$url).paperField($focus)
             CommitBar(label:"插入",disabled:url.trimmingCharacters(in:.whitespaces).isEmpty){
                 let target = url.trimmingCharacters(in:.whitespacesAndNewlines)
                 app.modal = nil
                 app.format(.link(label.isEmpty ? target : label,target))
             }
-        }.textFieldStyle(.roundedBorder).controlSize(.large).padding(Brand.sheetPadding).frame(width:432)
+        }.controlSize(.large).padding(Brand.sheetPadding).frame(width:432)
             .onAppear { label = app.newLinkText; focus = true }
     }
 }

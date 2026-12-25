@@ -25,12 +25,15 @@
 | 正文 `ink` | `#353333` | `#3B3027` | `#F5F2F2` |
 | 次要文字 `muted` | `#60514F` | `#68594C` | `#BCB2AF` |
 | 朱砂 `primary` | `#B53724` | `#B53724` | `#E87460` |
+| 键盘焦点 `focus` | `#B53724` | `#B53724` | `#E87460` |
 | 分隔线 `border` | `#E9E5E4` | `#E3D7C3` | `#494344` |
 | 正文与纸面对比度 | 12.55∶1 | 11.89∶1 | 14.90∶1 |
 | 次要文字与纸面对比度 | 7.53∶1 | 6.24∶1 | 8.00∶1 |
 | 强调色与纸面对比度 | 5.94∶1 | 5.51∶1 | 5.61∶1 |
 
 表中比值根据 sRGB 色值计算。半透明表面还要看实际合成后的截图。未选项采用次要文字色，警告同时显示图标和文字。禁用的系统控件保留原生表现。
+
+**同一控件只显示一层边框。** 输入框获得焦点时，原有细线变为朱砂色。正文编辑区只显示插入光标。阅读页里的链接、任务框和代码按钮使用键盘操作时，以纸色对应的焦点色标出位置。换用其他文档风格时，控件焦点色保持一致。
 
 | 层级 | 规格 | 规则 |
 | --- | --- | --- |
@@ -47,7 +50,7 @@
 - **正文对齐**　所有风格的段落、列表、引用和表格文字默认两端对齐。段末和手动换行前的末行自然收尾。表格优先使用 Markdown 指定的列对齐方式，标题与代码保留各自的排版。
 - **开发文档**　OpenAI 风格参考[开发者快速入门](https://developers.openai.com/api/docs/quickstart)的标题比例、下划线链接和浅灰代码块。GitHub 使用标题分隔线和交替行底色，Stripe 采用深色代码区。其余参考包括 [GitHub Docs](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax)、[Apple Developer](https://developer.apple.com/documentation/swiftui/)、[Stripe Docs](https://docs.stripe.com/get-started/api-request) 和 [Vercel Docs](https://vercel.com/docs/getting-started-with-vercel)。
 - **笔记与长文**　列表间距、任务勾选框和引用线区分笔记风格。典藏采用宋体和段首缩进，论文使用三线表，研报使用反色表头。反色区域内的选区和查找命中单独检查文字对比度。
-- **选择器**　工具栏和外观设置复用同一个三列[风格选择器](Sources/ReadingStyles.swift)。缩略图由 WebKit 排版固定样文后生成，随纸色切换。选中项同时显示朱砂边框和勾号。方向键只移动焦点，点击、回车或空格才应用风格。
+- **选择器**　工具栏和外观设置复用同一个三列[风格选择器](Sources/ReadingStyles.swift)。缩略图由 WebKit 排版固定样文后生成，随纸色切换。[已选项](QA/实测/渲染风格选择.png)用朱砂描边和勾号标识。[用方向键浏览其他卡片](QA/实测/渲染风格键盘浏览.png)时，目标卡片的灰色细线加深，名称出现下划线。点击、回车或空格才应用风格。
 - **维护**　[风格目录](Resources/ReadingStyles.json)的首项为默认值，每项使用稳定标识。[排版样式](Renderer/Styles.css)仅作用于正文。修改后依次执行 `npm run build`、`node Tools/style-previews.mjs` 和 `npm test`，再编译应用。
 
 [查看全部风格的 WebKit 样张](Documentation/styles-overview.png)

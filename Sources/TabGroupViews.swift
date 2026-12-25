@@ -38,8 +38,7 @@ struct GroupEditor:View {
     var body:some View {
         VStack(alignment:.leading,spacing:14) {
             Text(draft.creating ? "新建标签页分组":"编辑标签页分组").font(.headline)
-            TextField("分组名称",text:$draft.name).textFieldStyle(.roundedBorder)
-                .focused($focused).onSubmit(confirm)
+            TextField("分组名称",text:$draft.name).paperField($focused).onSubmit(confirm)
             HStack(spacing:7) {
                 ForEach(palette.indices,id:\.self) { i in
                     let (name,color)=palette[i]

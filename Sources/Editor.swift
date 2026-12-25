@@ -91,6 +91,7 @@ final class EditorBridge: NSObject,NSTextViewDelegate {
         scroller.hasVerticalScroller = true
         scroller.autohidesScrollers = true
         scroller.borderType = .noBorder
+        scroller.focusRingType = .none
         scroller.drawsBackground = false
         scroller.contentView.postsBoundsChangedNotifications = true
         scroller.contentView.postsFrameChangedNotifications = true
@@ -102,6 +103,7 @@ final class EditorBridge: NSObject,NSTextViewDelegate {
         box.lineFragmentPadding = 0
         layout.addTextContainer(box)
         let editor = SourceView(frame:scroller.bounds,textContainer:box)
+        editor.focusRingType = .none
         editor.isVerticallyResizable = true
         editor.isHorizontallyResizable = false
         editor.autoresizingMask = [.width]

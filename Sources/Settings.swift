@@ -41,7 +41,7 @@ private struct SettingsTabs:View {
                     }
                     .foregroundStyle(active ? Brand.accent : hover==tab ? Color.primary:Brand.muted)
                     .frame(maxWidth:.infinity).frame(height:34)
-                    .background(hover==tab ? Brand.muted.opacity(0.065):.clear,in:.rect(cornerRadius:Brand.radius))
+                    .background(focused == tab ? Brand.muted.opacity(0.11) : hover == tab ? Brand.muted.opacity(0.065):.clear,in:.rect(cornerRadius:Brand.radius))
                     .padding(.horizontal,4).padding(.bottom,7)
                     .overlay(alignment:.bottom) {
                         if active {
