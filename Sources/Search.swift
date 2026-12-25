@@ -49,6 +49,7 @@ extension Workspace {
                 .init("插入公式","function"){self.format(.math)},
                 .init("导出 PDF","doc.richtext"){self.export(d,as:.pdf)},
                 .init("导出 HTML","globe"){self.export(d,as:.html)},
+                .init("转换为飞书文档","doc.badge.arrow.up"){self.convertToFeishu(d)},
                 .init("复制富文本","doc.on.clipboard"){self.export(d,as:.rich)}
             ]
         }

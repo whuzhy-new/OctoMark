@@ -170,6 +170,16 @@ struct EmptyLibrary: View {
 struct WindowTools: ToolbarContent {
     @ObservedObject var app:Workspace
     @State private var showStyle = false
+    // The app bundles a standalone PDF. Keep a native, explicitly sized image
+    // so the unified toolbar can draw it alongside its system symbols.
+    private static let feishuIcon: NSImage? = {
+        guard let url = Bundle.main.url(forResource:"FeishuLogo",withExtension:"pdf"),
+              let image = NSImage(contentsOf:url), image.isValid else { return nil }
+        image.size = NSSize(width:21,height:21)
+        image.isTemplate = true
+        return image
+    }()
+
     var body: some ToolbarContent {
         if !app.focus {
             ToolbarItemGroup(placement:.navigation) {
@@ -192,8 +202,24 @@ struct WindowTools: ToolbarContent {
                         .popover(isPresented:$showStyle,arrowEdge:.bottom) {
                             AppearanceEditor(app:app).padding(20).frame(width:318)
                         }
+                    Button {
+                        app.convertToFeishu(doc)
+                    } label: {
+                        Label {
+                            Text("转换为飞书文档")
+                        } icon: {
+                            if let image = Self.feishuIcon {
+                                Image(nsImage:image)
+                            } else {
+                                Image(systemName:"paperplane")
+                            }
+                        }
+                    }
+                    .foregroundStyle(Brand.accent)
+                    .disabled(app.convertingToFeishu)
+                    .help(app.convertingToFeishu ? "正在转换为飞书文档…" : "将当前文稿转换为飞书文档")
                     Menu {
-                        ExportMenu(app:app,doc:doc)
+                        ExportMenu(app:app,doc:doc,showConversion:false)
                     } label: { Label("导出",systemImage:"square.and.arrow.up") }
                         .menuIndicator(.hidden).help("导出与复制")
                     Button("文稿大纲",systemImage:"sidebar.right") { app.showsOutline.toggle() }
@@ -273,11 +299,22 @@ struct ModeSelector: View {
 struct ExportMenu: View {
     @ObservedObject var app:Workspace
     @ObservedObject var doc:Manuscript
+    var showConversion = true
     var body: some View {
         Button("Markdown 文件…",systemImage:"doc.plaintext"){app.saveCopy(doc,switchToCopy:false)}
         Button("HTML 网页…",systemImage:"chevron.left.forwardslash.chevron.right"){app.export(doc,as:.html)}
         Button("PDF 文档…",systemImage:"doc.richtext"){app.export(doc,as:.pdf)}
         Button("打印…",systemImage:"printer"){app.export(doc,as:.print)}
+        if showConversion || doc.feishuURL != nil { Divider() }
+        if showConversion {
+            Button(app.convertingToFeishu ? "正在转换为飞书文档…" : "转换为飞书文档",systemImage:"doc.badge.arrow.up") {
+                app.convertToFeishu(doc)
+            }.disabled(app.convertingToFeishu)
+        }
+        if let url = doc.feishuURL {
+            Button("打开上次转换的文档",systemImage:"arrow.up.forward.app"){app.openFeishu(url)}
+            Button("复制飞书文档链接",systemImage:"link"){app.copy(url.absoluteString,message:"已复制飞书文档链接")}
+        }
         Divider()
         Button("复制 Markdown",systemImage:"doc.on.doc"){app.copy(doc.text)}
         Button("复制富文本",systemImage:"doc.on.clipboard"){app.export(doc,as:.rich)}

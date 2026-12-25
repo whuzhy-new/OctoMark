@@ -31,7 +31,7 @@ struct MarkdownCopy {
         }
         return spans
     }
-    private static func destinations(in markdown:String) -> [NSRange] {
+    static func destinations(in markdown:String) -> [NSRange] {
         var blocks = MarkdownBlocks()
         var slots = [NSRange]()
         var labels = Set<String>()
@@ -80,6 +80,15 @@ struct MarkdownCopy {
         }
     }
     static let allowed:Set<String> = ["png","jpg","jpeg","gif","svg","avif","webp"]
+    static func localImage(_ raw:String,in origin:URL) -> URL? {
+        guard let path = raw.removingPercentEncoding?.replacingOccurrences(of:"\\(",with:"(").replacingOccurrences(of:"\\)",with:")"),
+              !path.split(separator:"/").contains(where:{$0.hasPrefix(".") && $0 != "."}) else {return nil}
+        let file = origin.appendingPathComponent(path).normalized
+        guard file.isInside(origin), allowed.contains(file.pathExtension.lowercased()),
+              let info = try? file.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey]),
+              info.isRegularFile == true,let size = info.fileSize,size<32_000_000 else {return nil}
+        return file
+    }
     static func write(_ markdown:String,from url:URL,to destination:URL,withImages:Bool) throws -> Result {
         let fm = FileManager.default, origin = url.deletingLastPathComponent().normalized
         let output = destination.deletingLastPathComponent().normalized
@@ -100,12 +109,7 @@ struct MarkdownCopy {
             for slot in destinations(in:markdown) {
                 let raw = source.substring(with:slot)
                 guard !raw.hasPrefix("/"),!raw.hasPrefix("#"),URL(string:raw)?.scheme == nil else {continue}
-                guard let path = raw.removingPercentEncoding?.replacingOccurrences(of:"\\(",with:"(").replacingOccurrences(of:"\\)",with:")"),
-                      !path.split(separator:"/").contains(where:{$0.hasPrefix(".") && $0 != "."}) else {skipped += 1;continue}
-                let file = origin.appendingPathComponent(path).normalized
-                guard file.isInside(origin), allowed.contains(file.pathExtension.lowercased()),
-                      let info = try? file.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey]),
-                      info.isRegularFile == true,let size = info.fileSize,size<32_000_000 else {skipped += 1; continue}
+                guard let file = localImage(raw,in:origin) else {skipped += 1;continue}
                 if let link = files[file] { edits.append((slot,link));continue }
                 guard assets.isInside(output), (try? assets.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink) != true else {
                     throw FileFailure("目标 assets 不可用。换一个目录，或取消复制图片。")

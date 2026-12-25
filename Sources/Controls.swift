@@ -26,7 +26,10 @@ struct StatusBar:View {
                         if doc.mode != .split { Text("约 \(doc.index.minutes) 分钟") }
                     }
                 }.buttonStyle(.plain).help("文稿统计")
-                if doc.loading || app.exporting { ProgressView().controlSize(.mini) }
+                if doc.loading || app.exporting || app.convertingToFeishu {
+                    ProgressView().controlSize(.mini)
+                        .help(app.convertingToFeishu ? "正在转换为飞书文档" : "正在处理文稿")
+                }
                 Spacer(minLength:1)
                 if doc.mode == .read, let styles = doc.readingStyles {
                     HStack(spacing:5) {
@@ -52,7 +55,7 @@ struct StatusBar:View {
             }.font(.system(size:11.5)).lineLimit(1)
                 .motion(Motion.tab,value:doc.mode)
                 .motion(Motion.tab,value:doc.readingStyles != nil)
-                .motion(Motion.hover,value:doc.loading || app.exporting)
+                .motion(Motion.hover,value:doc.loading || app.exporting || app.convertingToFeishu)
                 .foregroundStyle(app.prefs.color("muted",scheme)).padding(.horizontal,18).frame(height:33)
         }
     }

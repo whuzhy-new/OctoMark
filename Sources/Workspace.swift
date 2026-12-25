@@ -43,6 +43,7 @@ struct Feedback: Identifiable {
     @Published var replacement = ""
     @Published var matchCase = false
     @Published var resultText = ""
+    @Published var feishuURL: URL?
     @Published var renderFailed = false
     @Published var loading = false
     var baseline: Data
@@ -161,6 +162,7 @@ struct Feedback: Identifiable {
     @Published var focus = false { didSet { if focus {floatingOutline = false} } }
     @Published var busy = false
     @Published var exporting = false
+    @Published var convertingToFeishu = false
     private(set) var conflictTarget:Manuscript?
     private var pendingOpen:[URL] = []
     @Published var modal: Modal? {
