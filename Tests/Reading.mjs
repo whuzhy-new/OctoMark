@@ -152,6 +152,236 @@ for(const engine of engines){
     await step('。')
     assert.equal((await inspect()).source,grid('甲<br>乙\\|丙<br><br>丁').replace('不变','不变。'))
     console.log(engine.name,'通过表格换行、格式、组字、退格和粘贴检查')
+    // Backspace at the first glyph removes one list marker, including when
+    // Enter just split the paragraph and the item still has a live join.
+    await ready('- 上文。同样，后文',3)
+    await step(hard)
+    assert.equal((await inspect()).source,'- 上文。\n- 同样，后文')
+    await step(erase)
+    assert.equal((await inspect()).source,'- 上文。\n\n同样，后文')
+    assert.deepEqual(await page.locator('#paper > ul > li, #paper > p').allTextContents(),['上文。','同样，后文'])
+    assert.equal(await page.evaluate(()=>getSelection().anchorOffset),0)
+    await step({ime:'此外，'})
+    assert.equal((await inspect()).source,'- 上文。\n\n此外，同样，后文')
+    for(const [before,index,after] of [
+      ['- 甲',0,'甲'],
+      ['+ 甲\n+ 乙\n+ 丙',1,'+ 甲\n\n乙\n\n+ 丙'],
+      ['1. 甲\n2. **乙**\n3. 丙',1,'1. 甲\n\n**乙**\n\n3. 丙'],
+      ['19) 甲',0,'甲'],
+      ['* [x] 待办',0,'待办'],
+      ['- 父\n  - 子',1,'- 父\n\n  子'],
+      ['> - 甲\n> - 乙',1,'> - 甲\n>\n> 乙'],
+      ['- 甲\n\n- 乙 [链接](file.md)',1,'- 甲\n\n乙 [链接](file.md)']
+    ]){
+      await load(before)
+      await choose(index,[0,0])
+      await step(erase)
+      assert.equal((await inspect()).source,after,before)
+      assert.equal(await page.evaluate(()=>events.length),1)
+      assert.ok(await page.evaluate(()=>document.activeElement.isContentEditable))
+      const html=await page.evaluate(()=>paperAPI.exportBody())
+      await load(after)
+      assert.equal(await page.evaluate(()=>paperAPI.exportBody()),html,'重开后列表结构一致')
+    }
+    for(const [first,last] of [['- 甲','- 乙'],['1. 甲','2. 乙']]){
+      await ready(first+'\n'+last,1)
+      await step(hard)
+      await step(erase)
+      const empty=first+'\n\n\n\n'+last
+      assert.equal((await inspect()).source,empty)
+      assert.ok(await page.evaluate(()=>document.activeElement.matches('#paper > p > [data-write]')))
+      if(last.startsWith('2.'))assert.equal(await page.locator('ol').last().getAttribute('start'),'2')
+      await step('新段')
+      assert.equal((await inspect()).source,first+'\n\n新段\n\n'+last)
+      await load(empty)
+      assert.equal(await page.locator('#paper > p [contenteditable]').count(),1)
+    }
+    await ready('8. 甲',1)
+    await step(hard)
+    await step(erase)
+    await step('乙')
+    assert.equal((await inspect()).source,'8. 甲\n\n乙')
+    await ready('- 甲',0)
+    await page.evaluate(()=>document.activeElement.dispatchEvent(new InputEvent('beforeinput',
+      {inputType:'deleteContentBackward',bubbles:true,cancelable:true})))
+    assert.equal((await inspect()).source,'甲')
+    await load('- 甲乙')
+    await choose(0,[0,1])
+    await step(erase)
+    assert.equal((await inspect()).source,'- 乙')
+    await load('- `a`甲')
+    await choose(0,[0,0])
+    await step(erase)
+    assert.equal((await inspect()).source,'- `a`甲')
+    console.log(engine.name,'通过新建列表项、已有编号与任务、嵌套列表、选区及退格检查')
+    // Second Backspace joins the previous item. The first one still only
+    // unlists, and the pair must remain two separate history entries.
+    await ready('- 上文。同样，后文',3)
+    await step(hard)
+    await step(erase)
+    await step(erase)
+    assert.equal((await inspect()).source,'- 上文。同样，后文')
+    assert.deepEqual(await page.evaluate(()=>events.slice(1).map(e=>[e.previous,e.caret,e.typing])),
+      [[8,7,false],[7,5,false]])
+    assert.deepEqual(await page.evaluate(()=>[document.activeElement.closest('li')!=null,getSelection().anchorOffset]),[true,3])
+    await step({ime:'接着，'})
+    assert.equal((await inspect()).source,'- 上文。接着，同样，后文')
+    for(const [left,right,index] of [
+      ['- **产品规则。**  \n  过去在设计中。','随着产品复杂度增加，**后文**',2],
+      ['1. 第一点\n\n2. 第二点','**继续**\n\n3. 下一点',2],
+      ['- [x] 已完成','补充说明',1],
+      ['- 父\n  - 子','子项后文',2],
+      ['> - 引文','> 续文',1],
+      ['- 空行','',1],
+      ['- 见[链接](note.md)','后文',1],
+      ['- `code`','后文',0]
+    ]){
+      await load(left+'\n'+(left.startsWith('>')?'>':'')+'\n'+right)
+      await choose(index,[0,0])
+      await page.evaluate(()=>document.activeElement.dispatchEvent(new InputEvent('beforeinput',
+        {inputType:'deleteContentBackward',bubbles:true,cancelable:true})))
+      const expected=left+right.replace(/^> /,'')
+      assert.equal((await inspect()).source,expected,left)
+      assert.ok(await page.evaluate(()=>document.activeElement.closest('li')!=null))
+      const html=await page.evaluate(()=>paperAPI.exportBody())
+      await step('添')
+      assert.equal((await inspect()).source,left+'添'+right.replace(/^> /,''),left)
+      await load(expected)
+      assert.equal(await page.evaluate(()=>paperAPI.exportBody()),html,'合并后列表结构与重开一致')
+    }
+    for(const text of ['- 甲\n\n---\n\n乙','- 甲\n\n[链接](note.md)乙','- 甲\n\n[ref]: url\n\n乙']){
+      await load(text)
+      await choose(1,[0,0])
+      await step(erase)
+      assert.equal((await inspect()).source,text)
+    }
+    console.log(engine.name,'通过列表后段首退格合并、光标、继续输入和重开检查')
+    // The recording shows a bold paragraph nested between two child lists.
+    // The typed dash and space must become structural, outside the strong span.
+    const intro='- 产品设计\n  - 上一项\n\n  ',rest='\n\n  - 下一项\n- 后续主题'
+    const sentence='在设计交互之前，先明确产品中有哪些核心对象。'
+    const body='**'+sentence+'**'
+    await load(intro+body+rest)
+    await choose(2,[0,0])
+    await page.keyboard.press('-')
+    assert.equal(await page.evaluate(()=>document.activeElement.textContent),'-'+sentence)
+    await page.keyboard.press('Space')
+    assert.equal((await inspect()).source,intro+'- '+body+rest)
+    assert.deepEqual(await page.locator('#paper > ul > li:first-child > ul > li').evaluateAll(
+      items=>items.map(item=>item.textContent.trim())),['上一项',sentence,'下一项'])
+    assert.deepEqual(await page.evaluate(()=>[document.activeElement.closest('li')?.matches('li li:nth-child(2)'),
+      getSelection().anchorOffset,getSelection().anchorNode.parentElement.tagName,writing.caret]),
+      [true,0,'STRONG',intro.length+4])
+    await step({ime:'首先，'})
+    assert.equal((await inspect()).source,intro+'- **首先，'+sentence+'**'+rest)
+    await load((await inspect()).source)
+    await choose(2,[0,0])
+    await step(erase)
+    assert.equal((await inspect()).source,intro+'**首先，'+sentence+'**'+rest)
+    for(const [indent,marker,content,tag] of [
+      ['','- ','**重点**与[链接](note.md)','ul li strong'],
+      ['','+ ','*斜体*','ul li em'],
+      ['','* ','**星号**','ul li strong'],
+      ['','12. ','**编号**','ol[start="12"] li strong'],
+      ['> ','2) ','**引文**','blockquote ol li strong'],
+      ['- 父\n\n  ','- ','正文','li ul li'],
+      ['- 父\n\n  ','1. ','**序号**','li ol li strong']
+    ]){
+      await load(indent+content)
+      await choose(indent.startsWith('-')?1:0,[0,0])
+      await page.keyboard.type(marker)
+      assert.equal((await inspect()).source,indent+marker+content,marker+content)
+      assert.equal(await page.locator('#paper '+tag).count(),1,indent+marker+content)
+      assert.equal(await page.evaluate(()=>getSelection().anchorOffset),0)
+      const html=await page.evaluate(()=>paperAPI.exportBody())
+      await load(indent+marker+content)
+      assert.equal(await page.evaluate(()=>paperAPI.exportBody()),html)
+    }
+    await ready('**重点**',0)
+    await step({ime:'- '})
+    assert.equal((await inspect()).source,'- **重点**')
+    await ready('**重点**',1)
+    await page.keyboard.type('- ')
+    assert.equal((await inspect()).source,'**重- 点**')
+    await ready('**重点**',0)
+    await page.keyboard.type('-5')
+    assert.equal((await inspect()).source,'**-5重点**')
+    await ready('**重点**',0)
+    await step({paste:'- '})
+    assert.equal((await inspect()).source,'**- 重点**')
+    await ready('\\-原文',1)
+    await page.keyboard.press('Space')
+    assert.equal((await inspect()).source,'\\- 原文')
+    await ready('[链接](note.md)**正文**',0)
+    await page.keyboard.type('- ')
+    assert.equal(await page.locator('li').count(),0)
+    console.log(engine.name,'通过粗体段首、嵌套列表、编号、组字、退格与字面输入检查')
+    const indentKey={key:'Tab'},outdentKey={key:'Shift+Tab'}
+    for(const [source,index,at,expected] of [
+      ['- 甲\n- **乙丙**\n- 丁',1,1,'- 甲\n  - **乙丙**\n- 丁'],
+      ['- 甲\n- [x] 乙\n  - 子项\n- 丁',1,0,'- 甲\n  - [x] 乙\n    - 子项\n- 丁'],
+      ['- 甲\n- 乙  \n  续行\n- 丁',2,1,'- 甲\n  - 乙  \n    续行\n- 丁'],
+      ['- 甲\n  - 乙\n  - 丙',2,1,'- 甲\n  - 乙\n    - 丙'],
+      ['1. 甲\n2. 乙\n3. 丙',1,1,'1. 甲\n   1. 乙\n2. 丙'],
+      ['10) 甲\n11) 乙\n12) 丙',1,1,'10) 甲\n    1) 乙\n11) 丙'],
+      ['> - 甲\n> - 乙',1,0,'> - 甲\n>   - 乙'],
+      ['- 甲\n- 乙 [链接](note.md)🔖末尾',2,2,'- 甲\n  - 乙 [链接](note.md)🔖末尾']
+    ]){
+      await load(source)
+      await choose(index,[at,at])
+      const visible=await page.evaluate(()=>document.activeElement.textContent)
+      await step(indentKey)
+      assert.equal((await inspect()).source,expected,source)
+      assert.deepEqual(await page.evaluate(()=>[document.activeElement.textContent,getSelection().anchorOffset,!!document.activeElement.closest('li li')]),[visible,at,true])
+      await step(outdentKey)
+      assert.equal((await inspect()).source,source,expected)
+      assert.deepEqual(await page.evaluate(()=>events.map(e=>e.typing)),[false,false])
+      await load(expected)
+      await choose(index,[at,at])
+      await step(outdentKey)
+      assert.equal((await inspect()).source,source)
+    }
+    await ready('- 甲',1)
+    await step(hard)
+    await step(indentKey)
+    assert.equal((await inspect()).source,'- 甲\n  - ')
+    await step({ime:'子项'})
+    assert.equal((await inspect()).source,'- 甲\n  - 子项')
+    await step(outdentKey)
+    assert.equal((await inspect()).source,'- 甲\n- 子项')
+    await ready('- 甲\n- 乙',0)
+    await step(indentKey)
+    await step(outdentKey)
+    assert.deepEqual(await page.evaluate(()=>[events.length,document.activeElement.textContent]),[0,'甲'])
+    await load('- 父\n- **选中部分**')
+    await choose(1,[1,3])
+    await step(indentKey)
+    assert.equal(await page.evaluate(()=>getSelection().toString()),'中部')
+    await step(outdentKey)
+    assert.equal(await page.evaluate(()=>getSelection().toString()),'中部')
+    await ready('正文第一段\n\n第二段',2)
+    await step(indentKey)
+    assert.equal((await inspect()).source,'　　正文第一段\n\n第二段')
+    assert.equal(await page.evaluate(()=>getSelection().anchorOffset),4)
+    await step(outdentKey)
+    assert.equal((await inspect()).source,'正文第一段\n\n第二段')
+    const siblings='- 父\n- 第二项\n- 第三项\n- 第四项'
+    await load(siblings)
+    const beginItem=await page.locator('li [data-write]').nth(1).boundingBox()
+    const endItem=await page.locator('li [data-write]').nth(2).boundingBox()
+    await page.mouse.move(beginItem.x+1,beginItem.y+beginItem.height/2)
+    await page.mouse.down()
+    await page.mouse.move(endItem.x+endItem.width-1,endItem.y+endItem.height/2,{steps:10})
+    await page.mouse.up()
+    const groupText=await page.evaluate(()=>getSelection().toString())
+    assert.ok(groupText.includes('第二项') && groupText.includes('第三项'),groupText)
+    await step(indentKey)
+    assert.equal((await inspect()).source,'- 父\n  - 第二项\n  - 第三项\n- 第四项')
+    assert.equal(await page.evaluate(()=>getSelection().toString()),groupText)
+    await step(outdentKey)
+    assert.equal((await inspect()).source,siblings)
+    assert.equal(await page.evaluate(()=>getSelection().toString()),groupText)
+    console.log(engine.name,'通过 Tab 与 Shift+Tab 调整层级、子项、空项、选区和正文缩进检查')
     const shortcuts=[
       ...Array.from({length:6},(_,i)=>['#'.repeat(i+1)+' ','h'+(i+1)]),
       ['- ','ul li'],['+ ','ul li'],['* ','ul li'],['1. ','ol li'],['2) ','ol li'],
@@ -545,6 +775,170 @@ for(const engine of engines){
     await step('新')
     assert.equal((await inspect()).source,'第一段\n\n## 甲**粗体**乙\n\n尾新段')
     console.log(engine.name,'通过选区工具、段落转换、斜杠菜单和相邻段落定位检查')
+    const handle=page.locator('.block-handle')
+    const dropLine=page.locator('.block-drop')
+    const preview=page.locator('.block-preview')
+    async function startDrag(selector){
+      const origin=page.locator(selector)
+      await origin.hover()
+      await handle.hover({timeout:1500})
+      await page.mouse.down()
+      const r=await handle.boundingBox()
+      await page.mouse.move(r.x+r.width/2+8,r.y+r.height/2+3)
+      assert.ok(await preview.isVisible(),'移动后出现段落预览')
+      assert.equal(await popup.isVisible(),false)
+    }
+    async function overBlock(selector,after){
+      const r=await page.locator(selector).boundingBox()
+      await page.mouse.move(r.x+12,r.y+(after ? .88 : .12)*r.height,{steps:5})
+    }
+    async function drop(){
+      await page.mouse.up()
+      assert.equal(await preview.isVisible(),false)
+      assert.equal(await dropLine.isVisible(),false)
+      assert.equal(await popup.isVisible(),false)
+      assert.equal(await page.locator('.block-moving').count(),0)
+    }
+    const moving='随着**复杂度**增加，继续梳理。'
+    const first='- 先整理规则\n- 再核对交互'
+    const finalParagraph='最后一段。'
+    const unordered=first+'\n\n'+moving+'\n\n'+finalParagraph+'\n'
+    await load(unordered)
+    await startDrag('#paper > p:first-of-type')
+    await overBlock('#paper > ul',false)
+    assert.ok(await dropLine.isVisible())
+    assert.equal((await inspect()).source,unordered)
+    await page.keyboard.press('Escape')
+    await drop()
+    assert.equal(await page.evaluate(()=>events.length),0)
+    await startDrag('#paper > p:first-of-type')
+    await overBlock('#paper > ul',false)
+    await drop()
+    assert.equal((await inspect()).source,moving+'\n\n'+first+'\n\n'+finalParagraph+'\n')
+    assert.deepEqual(await page.evaluate(()=>events.map(e=>[e.caret,e.typing])),[[0,false]])
+    assert.equal((await inspect()).bold,'复杂度')
+    assert.equal(await page.evaluate(()=>document.activeElement.textContent),'随着复杂度增加，继续梳理。')
+    await step('注')
+    assert.equal((await inspect()).source,'注'+moving+'\n\n'+first+'\n\n'+finalParagraph+'\n')
+    await startDrag('#paper > p:first-of-type')
+    await overBlock('#paper > p:last-of-type',true)
+    await drop()
+    assert.equal((await inspect()).source,first+'\n\n'+finalParagraph+'\n\n注'+moving+'\n')
+    assert.equal(await page.evaluate(()=>getSelection().anchorOffset),1)
+    assert.equal(await page.evaluate(()=>events.length),3)
+    await startDrag('#paper > p:last-of-type')
+    await overBlock('#paper > p:last-of-type',true)
+    await drop()
+    assert.equal(await page.evaluate(()=>events.length),3)
+    await load('## 标题\n段落\n\n'+grid('内容')+'\n\n尾段')
+    await startDrag('#paper > h2')
+    await overBlock('#paper > .table-wrap',true)
+    await drop()
+    assert.equal((await inspect()).source,'段落\n\n'+grid('内容')+'\n\n## 标题\n\n尾段')
+    assert.equal(await page.locator('table').count(),1)
+    const linked='请看[文稿](note.md)和 '+fence[0]+'code'+fence[0]+'  \n说明文字'
+    await load('前文\n\n'+linked+'\n\n后文')
+    await startDrag('#paper > p:nth-child(2)')
+    await overBlock('#paper > p:first-child',false)
+    assert.doesNotMatch(await page.evaluate(()=>paperAPI.exportBody()),/block-moving|block-drop|block-preview/)
+    await drop()
+    assert.equal((await inspect()).source,linked+'\n\n前文\n\n后文')
+    assert.equal(await page.locator('#paper > p:first-child a').getAttribute('href'),'note.md')
+    async function moveBetween(source,selector,before,after,expected){
+      await load(source)
+      await startDrag(selector)
+      const top=await page.locator(before).boundingBox()
+      const bottom=await page.locator(after).boundingBox()
+      const y=(Math.min(top.y+top.height,bottom.y)+bottom.y)/2
+      await page.mouse.move(bottom.x+18,y,{steps:7})
+      const line=await dropLine.boundingBox()
+      assert.ok(line && Math.abs(line.y+line.height/2-y)<5,'插入线应贴合所指的间隙 '+source)
+      assert.equal((await inspect()).source,source)
+      await drop()
+      assert.equal((await inspect()).source,expected,source)
+      assert.deepEqual(await page.evaluate(()=>events.map(e=>e.typing)),[false])
+      assert.equal(await page.evaluate(()=>window.declined),0)
+      assert.equal(await page.evaluate(()=>{
+        const {old,value,location}=events[0]
+        return source.slice(0,location)+old+source.slice(location+value.length)
+      }),source)
+      const html=await page.evaluate(()=>paperAPI.exportBody())
+      await load(expected)
+      assert.equal(await page.evaluate(()=>paperAPI.exportBody()),html)
+    }
+    const item1='#paper > ul > li:first-child',item2='#paper > ul > li:nth-child(2)'
+    await moveBetween(first+'\n\n'+moving,'#paper > p',item1,item2,
+      '- 先整理规则\n\n'+moving+'\n\n- 再核对交互')
+    await moveBetween(moving+'\n\n'+first+'\n', '#paper > p',item1,item2,
+      '- 先整理规则\n\n'+moving+'\n\n- 再核对交互\n')
+    await moveBetween('1. 甲\n1. 乙\n1. 丙\n\n正文','#paper > p','ol > li:first-child','ol > li:nth-child(2)',
+      '1. 甲\n\n正文\n\n2. 乙\n1. 丙')
+    assert.equal(await page.locator('ol').last().getAttribute('start'),'2')
+    await moveBetween('- [ ] 甲\n- [ ] 乙\n- [x] 丙', '#paper > ul > li:last-child',item1,item2,
+      '- [ ] 甲\n- [x] 丙\n- [ ] 乙')
+    assert.deepEqual(await page.locator('input').evaluateAll(els=>els.map(x=>[x.checked,x.dataset.task])),
+      [[false,'0'],[true,'1'],[false,'2']])
+    await moveBetween('3. 甲\n4. 乙\n5. 丙','ol > li:last-child','ol > li:first-child','ol > li:nth-child(2)',
+      '3. 甲\n4. 丙\n5. 乙')
+    await moveBetween('- 甲\n- 乙\n- 父\n  - 子', '#paper > ul > li:last-child',item1,item2,
+      '- 甲\n- 父\n  - 子\n- 乙')
+    await moveBetween('- 父\n  - 甲\n  - 乙\n- 尾\n\n正文','#paper > p','li ul > li:first-child','li ul > li:last-child',
+      '- 父\n  - 甲\n\n  正文\n\n  - 乙\n- 尾')
+    await moveBetween('段落\n\n- 父\n  - 子\n- 乙','#paper > p', 'li ul > li', item2,
+      '- 父\n  - 子\n\n段落\n\n- 乙')
+    await moveBetween('- 父\n  - 甲\n  - 乙\n  - 丙','li ul > li:first-child','li ul > li:nth-child(2)','li ul > li:last-child',
+      '- 父\n  - 乙\n  - 甲\n  - 丙')
+    for(const [text,selector] of [
+      ['## 标题','h2'], [linked,'#paper > p'],['> 引文\n> 延续','blockquote'],
+      [grid('行内<br>换行'),'.table-wrap'], [code('const a = 42'),'figure.listing'],
+      ['---','hr'], ['![插图](note.png)','#paper > p'], ['$$x^2$$','.equation']
+    ]){
+      await moveBetween(text+'\n\n- 甲\n- 乙',selector,item1,item2,'- 甲\n\n'+text+'\n\n- 乙')
+    }
+    await moveBetween('- 父\n  - 甲\n  - 乙\n- 同级','li ul > li:first-child','li ul > li:last-child',item2,
+      '- 父\n  - 乙\n  - 甲\n- 同级')
+    await moveBetween('- 甲\n  - 子\n- 乙\n- 丙','#paper > ul > li:last-child','li ul > li',item2,
+      '- 甲\n  - 子\n- 丙\n- 乙')
+    await moveBetween('> 甲\n>\n> 乙\n\n正文','#paper > p','blockquote p:first-child','blockquote p:last-child',
+      '> 甲\n>\n> 正文\n>\n> 乙')
+    await moveBetween('- 甲\n- 乙\n\n\n\n末段','#paper > p:first-of-type',item1,item2,
+      '- 甲\n\n\n\n- 乙\n\n末段')
+    await moveBetween('第一段\n\n- 甲\n- 乙\n\n- 丙\n\n末段','#paper > p:last-child',item1,item2,
+      '第一段\n\n- 甲\n\n末段\n\n- 乙\n\n- 丙')
+    await load('前文\n\n~~~js\ncode')
+    await startDrag('#paper > p')
+    await overBlock('#paper > figure',true)
+    await drop()
+    assert.equal((await inspect()).source,'~~~js\ncode\n~~~\n\n前文')
+    assert.equal(await page.locator('#paper > p').textContent(),'前文')
+    // Exercise a live split list without loading it again between moves.
+    await load('1. 甲\n2. 乙\n3. 丙\n\n段落')
+    await choose(3,[1,1])
+    for(const [target,expected] of [
+      ['#paper > ol > li:first-child','1. 甲\n\n段落\n\n2. 乙\n3. 丙'],
+      ['#paper > ol:last-child > li:first-child','1. 甲\n\n2. 乙\n\n段落\n\n3. 丙']
+    ]){
+      await startDrag('#paper > p')
+      await overBlock(target,true)
+      await drop()
+      assert.equal((await inspect()).source,expected)
+      assert.equal(await page.evaluate(()=>getSelection().anchorOffset),1)
+    }
+    await step('新')
+    assert.equal((await inspect()).source,'1. 甲\n\n2. 乙\n\n段新落\n\n3. 丙')
+    console.log(engine.name,'通过列表项间插入、重排、编号、子项、任务状态与跨类型移动检查')
+    const paragraphs=Array.from({length:60},(_,i)=>'第 '+i+' 段').join('\n\n')
+    await load(paragraphs)
+    await startDrag('#paper > p:first-child')
+    await page.mouse.move(150,viewport.height-5)
+    await page.waitForFunction(()=>scrollY>100,null,{timeout:2500})
+    await page.mouse.move(150,viewport.height/2)
+    await drop()
+    const result=(await inspect()).source.split('\n\n')
+    assert.ok(result.indexOf('第 0 段')>1)
+    assert.equal(result.filter(x=>x!=='第 0 段').join('\n\n'),paragraphs.slice('第 0 段\n\n'.length))
+    assert.equal(await page.evaluate(()=>events.length),1)
+    console.log(engine.name,'通过段落拖放、撤销记录、取消、长文滚动、链接、列表和表格排序检查')
     await load('甲**A**乙')
     await choose(0,[1,2])
     await page.evaluate(()=>paperAPI.format('~~'))

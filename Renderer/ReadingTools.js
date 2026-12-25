@@ -1,10 +1,16 @@
+import {readingDrag,blockAt,blockRect} from './ReadingDrag.js'
+import {readingIcon} from './ReadingIcons.js'
+
 // SwiftUI owns the shared FormattingBar. WebKit only supplies its anchor
 // and manages the slash / paragraph command menu beside the text.
 const commands=[
-  ['# ','H1','一级标题','h1 bt1'],['## ','H2','二级标题','h2 bt2'],['### ','H3','三级标题','h3 bt3'],
-  ['','¶','正文','p zw text'],['- ','•','无序列表','ul wxlb list'],['1. ','1.','有序列表','ol yxlb'],
-  ['- [ ] ','☐','任务列表','todo task rw'],['> ','❝','引用','quote yy'],['code','‹›','代码块','code dmk']
+  ['# ','H1','一级标题','h1 bt1 heading1'],['## ','H2','二级标题','h2 bt2 heading2'],['### ','H3','三级标题','h3 bt3 heading3'],
+  ['','¶','正文','p zw text'],['- ','•','无序列表','ul wxlb list bullet'],['1. ','1.','有序列表','ol yxlb number'],
+  ['- [ ] ','☐','任务列表','todo task rw ddl 待办'],['> ','❝','引用','quote yy'],['code','‹›','代码块','code dmk'],
+  ['table','⊞','表格','table bg biaoge'],['rule','―','分隔线','line fgx divider hr 分割线'],
+  ['image','▧','图片','image tp tupian'],['link','↗','链接','link lj lianjie']
 ]
+const insert=[['above','↑','在上方插入'],['below','↓','在下方插入']]
 function button(label,title){
   const el=document.createElement('button')
   el.type='button'
@@ -14,7 +20,7 @@ function button(label,title){
   el.setAttribute('aria-label',title)
   return el
 }
-function movable(el){
+function convertible(el){
   return el?.matches('#paper > :is(p,h1,h2,h3,h4,h5,h6) > [data-write]:only-child')
 }
 export function readingTools(article,editor){
@@ -22,7 +28,7 @@ export function readingTools(article,editor){
   popup.className='reading-tools blocks'
   popup.setAttribute('role','menu')
   popup.setAttribute('aria-label','转换段落格式')
-  const handle=button('⠿','转换段落格式')
+  const handle=button('','拖动段落，单击转换格式')
   handle.className='block-handle'
   handle.hidden=popup.hidden=true
   document.body.append(handle,popup)
@@ -31,24 +37,42 @@ export function readingTools(article,editor){
     if(mode==='inline')editor.anchor(null)
     popup.hidden=true;mode='';trigger=0;query='';index=0
   }
-  function close(){hide();handle.hidden=true;hovered=null}
+  const drag=readingDrag(article,handle,editor,()=>hovered,hideHandle)
+  function hideHandle(){handle.hidden=true;hovered=null}
+  function close(){drag.cancel();hide();hideHandle()}
   function position(rect){
     popup.hidden=false
-    const gap=8,w=popup.offsetWidth,h=popup.offsetHeight
-    const x=rect.left
-    const y=rect.bottom+h+gap>innerHeight?rect.top-h-gap:rect.bottom+gap
-    popup.style.left=Math.max(gap,Math.min(innerWidth-w-gap,x))+'px'
-    popup.style.top=Math.max(gap,Math.min(innerHeight-h-gap,y))+'px'
+    popup.style.maxHeight=''
+    const gap=2*parseFloat(getComputedStyle(popup).paddingTop)
+    const below=innerHeight-rect.bottom-gap*2,above=rect.top-gap*2
+    const up=below<popup.offsetHeight && above>below
+    const available=up?above:below
+    popup.style.maxHeight=Math.max(available,0)+'px'
+    popup.style.left=Math.max(gap,Math.min(innerWidth-popup.offsetWidth-gap,rect.left))+'px'
+    popup.style.top=(up?rect.top-popup.offsetHeight-gap:rect.bottom+gap)+'px'
+    popup.classList.toggle('above',up)
   }
   function mark(){
     for(const [i,b] of [...popup.children].entries()){
       b.classList.toggle('current',i===index)
-      if(index===i)b.scrollIntoView({block:'nearest'})
+      if(index===i){
+        const top=b.offsetTop-popup.scrollTop,bottom=top+b.offsetHeight
+        if(top<0)popup.scrollTop+=top
+        else if(bottom>popup.clientHeight)popup.scrollTop+=bottom-popup.clientHeight
+      }
     }
   }
-  function blocks(term,offset,rect){
-    const rows=commands.filter(([,icon,title,alias])=>(icon+title+alias).toLowerCase().includes(term.toLowerCase()))
+  function blocks(term,offset,rect,block){
+    const host=block?.firstElementChild
+    const empty=host && convertible(host) && !host.textContent
+    const choices=block && !convertible(host)?[]:commands
+    const rows=choices.filter(([prefix,icon,title,alias])=>{
+      if(block && !empty && ['table','rule','image','link'].includes(prefix))return false
+      return (icon+title+alias).toLowerCase().includes(term.toLowerCase())
+    })
+    if(block && !empty)rows.push(...insert)
     if(!rows.length)return hide()
+    popup.setAttribute('aria-label',offset || empty?'插入内容':'段落操作')
     if(term!==query || mode!=='blocks')index=0
     query=term;trigger=offset
     mode='blocks'
@@ -56,13 +80,17 @@ export function readingTools(article,editor){
     popup.replaceChildren()
     for(const [prefix,icon,title] of rows){
       const b=button('',title),symbol=document.createElement('span')
-      symbol.textContent=icon
+      b.setAttribute('role','menuitem')
+      if(prefix==='above' && popup.children.length)b.className='separate'
+      symbol.setAttribute('aria-hidden','true')
+      symbol.append(readingIcon(prefix,icon))
       b.append(symbol,title)
-      b.onpointerenter=()=>{index=[...popup.children].indexOf(b);mark()}
+      b.onpointermove=()=>{index=[...popup.children].indexOf(b);mark()}
       b.onclick=()=>{
         const count=trigger
         close()
-        editor.convert(prefix,count)
+        if(block && (prefix==='above'||prefix==='below'))editor.insertBeside(block,prefix==='above')
+        else editor.convert(prefix,count)
       }
       popup.append(b)
     }
@@ -70,7 +98,7 @@ export function readingTools(article,editor){
     mark()
   }
   function update(typed=false){
-    if(dragging || dismissed || !editor.enabled())return hide()
+    if(drag.active() || dragging || dismissed || !editor.enabled())return hide()
     const ctx=editor.context()
     if(!ctx || ctx.run.code)return hide()
     const el=document.activeElement
@@ -78,8 +106,9 @@ export function readingTools(article,editor){
     if(ctx.start===ctx.end){
       if(mode==='blocks' && !trigger)return
       const text=el.textContent
-      if((typed===true || trigger) && movable(el) && ctx.start===text.length && /^\/[\p{L}\d]{0,14}$/u.test(text)){
-        return blocks(text.slice(1),text.length,range.getBoundingClientRect())
+      const command=text.match(/(?:^|[ \t])\/([\p{L}\d]{0,18})$/u)
+      if((typed===true || trigger) && convertible(el) && ctx.start===text.length && command){
+        return blocks(command[1],command[0].length,range.getBoundingClientRect())
       }
       return hide()
     }
@@ -93,27 +122,38 @@ export function readingTools(article,editor){
     el.addEventListener('mousedown',e=>e.preventDefault())
   }
   handle.onclick=()=>{
-    if(!hovered?.isConnected)return close()
-    const el=hovered
-    el.focus({preventScroll:true})
-    getSelection().collapse(el,0)
-    blocks('',0,el.getBoundingClientRect())
+    const block=hovered,el=block?.firstElementChild
+    if(!block?.isConnected)return close()
+    if(convertible(el)){
+      el.focus({preventScroll:true})
+      getSelection().collapse(el,0)
+    }
+    blocks('',0,handle.getBoundingClientRect(),block)
   }
   document.addEventListener('pointermove',e=>{
-    if(e.buttons || !editor.enabled() || mode || handle.contains(e.target))return
-    const el=e.target.closest?.('[data-write]')
-    if(movable(el)){
-      const rect=el.getBoundingClientRect()
-      hovered=el
-      handle.hidden=false
-      handle.style.left=Math.max(0,rect.left-handle.offsetWidth-2)+'px'
-      handle.style.top=rect.top+Math.max(0,(parseFloat(getComputedStyle(el).lineHeight)-handle.offsetHeight)/2)+'px'
-    }else if(hovered){
-      const r=hovered.getBoundingClientRect()
-      if(e.clientX<r.left-handle.offsetWidth-4 || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom){
-        handle.hidden=true;hovered=null
-      }
+    if(drag.active() || e.buttons || !editor.enabled() || mode || handle.contains(e.target))return
+    if(hovered?.isConnected){
+      const handleBox=handle.getBoundingClientRect()
+      // Let the pointer cross a list marker or the indentation of a nested list.
+      if(e.clientY>=handleBox.top && e.clientY<=handleBox.bottom &&
+         e.clientX>=handleBox.left && e.clientX<hovered.getBoundingClientRect().left)return
     }
+    const block=blockAt(e.target,article)
+    if(!block)return hideHandle()
+    const editable=convertible(block.firstElementChild)
+    const empty=editable && !block.firstElementChild.textContent
+    if(block===hovered && empty===handle.hasAttribute('data-add'))return
+    const rect=blockRect(block)
+    hovered=block
+    handle.replaceChildren(readingIcon(empty?'add':'grip'))
+    handle.toggleAttribute('data-add',empty)
+    handle.title=empty?'插入内容':editable?'拖动段落，单击转换格式':
+      block.matches('li')?'拖动列表项，单击插入':'拖动内容块，单击插入'
+    handle.setAttribute('aria-label',handle.title)
+    handle.hidden=false
+    handle.style.left=Math.max(0,rect.left-handle.offsetWidth-3)+'px'
+    const height=Math.min(rect.bottom-rect.top,parseFloat(getComputedStyle(block).lineHeight)||handle.offsetHeight)
+    handle.style.top=Math.max(0,rect.top+(height-handle.offsetHeight)/2)+'px'
   })
   document.addEventListener('pointerdown',e=>{
     if(popup.contains(e.target)||handle.contains(e.target))return
@@ -127,7 +167,7 @@ export function readingTools(article,editor){
   article.addEventListener('focusout',close)
   article.addEventListener('compositionstart',close)
   window.addEventListener('resize',close)
-  window.addEventListener('scroll',close)
+  window.addEventListener('scroll',()=>{if(!drag.active())close()})
   window.addEventListener('blur',close)
   function key(event){
     if(!mode){dismissed=false;return false}

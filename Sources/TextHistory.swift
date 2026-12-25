@@ -31,8 +31,23 @@ extension TextEdit {
 }
 
 extension Workspace {
-    func recordEdit(_ doc:Manuscript, edit:TextEdit, prior:NSRange, typing:Bool) {
-        let text = doc.text as NSString
+    // The literal shortcut belongs to the preceding typing, while applying
+    // the format is a separate command. Without this, a second undo can leave
+    // a bare "-" or "#" that CommonMark immediately parses as an empty block.
+    func recordLiteralInput(_ doc:Manuscript,edit:TextEdit,prior:NSRange) {
+        if let last = doc.lastStep, last.kind == .typing, last.reverse.value.isEmpty,
+           !doc.undo.canRedo, !doc.undo.isUndoing, !doc.undo.isRedoing,
+           prior.length == 0, NSMaxRange(last.reverse.range) == prior.location,
+           last.reverse.range == edit.range, -last.time.timeIntervalSinceNow < 0.82 {
+            last.reverse.range.length = edit.value.utf16.count
+            doc.lastStep = nil
+        } else {
+            recordEdit(doc,edit:edit,prior:prior,typing:false)
+        }
+    }
+
+    func recordEdit(_ doc:Manuscript, edit:TextEdit, prior:NSRange, typing:Bool, original:String? = nil) {
+        let text = (original ?? doc.text) as NSString
         guard edit.range.location != NSNotFound, NSMaxRange(edit.range)<=text.length else { return }
         let removed = text.substring(with:edit.range)
         if edit.value.utf16.elementsEqual(removed.utf16) {return}

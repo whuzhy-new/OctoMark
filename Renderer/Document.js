@@ -153,7 +153,7 @@ const editor=readingEditor(article,send,(base,before,raw)=>{
   anchor=null
   lastQuery=''
   clearTimeout(resizeEnd)
-},compatible,caret=>typeset(caret,true))
+},compatible,(caret,length)=>typeset(caret,true,length),()=>source)
 // Only structural edits need a new block tree. Preserve the active revision
 // and the edit sequence for the very next keystroke after a shortcut.
 function typeset(caret,live=false,length=0){
@@ -176,7 +176,7 @@ function typeset(caret,live=false,length=0){
     box.className='table-wrap'
     table.before(box);box.append(table)
   }
-  editor.mount(segments,version,caret,source,live,length)
+  editor.mount(segments,version,caret,source,live,length,settings.focusEmpty!==false)
   installImages()
   dirty=true
 }
@@ -311,9 +311,27 @@ function search(query,matchCase,delta){
   return (current+1)+' / '+matches.length+(matches.length===5000?'+':'')
 }
 
+function replaceFound(query,exact,text,all){
+  search(query,exact,0)
+  if(!matches.length)return {count:0,skipped:0,status:'0 / 0'}
+  const hits=all?[...matches]:[matches[current]]
+  const capped=all && hits.length===5000
+  const prior=current
+  const count=editor.replaceHits(hits,text)
+  const skipped=hits.length-count
+  if(!all && !lastQuery)current=prior
+  let status=search(query,exact,0)
+  if(!all && matches.length){
+    const next=prior+(!count || text.includes(query)?1:0)
+    status=search(query,exact,next-current)
+  }
+  return {count,skipped,capped,status}
+}
 function exportBody(){
   const clone=article.cloneNode(true)
-  for(const el of clone.querySelectorAll('.code-actions,button,[data-cell-end]'))el.remove()
+  clone.removeAttribute('contenteditable')
+  for(const el of clone.querySelectorAll('.block-moving'))el.classList.remove('block-moving')
+  for(const el of clone.querySelectorAll('.code-actions,button,[data-cell-end],[data-draft],[data-cell-blank]'))el.remove()
   // Removing the editing spans also removes their pre-wrap style.
   for(const span of clone.querySelectorAll('table span[data-write]')){
     const walker=document.createTreeWalker(span,NodeFilter.SHOW_TEXT)
@@ -336,5 +354,5 @@ function exportBody(){
   return clone.outerHTML
 }
 
-window.paperAPI={selectAll:editor.selectAll,format:editor.format,endEdit:editor.blur,pageLayout,load,setStyle,move,position,focusAnchor,search,clearSearch,fillImages,exportBody}
+window.paperAPI={selectAll:editor.selectAll,format:editor.format,resume:editor.resume,endEdit:editor.blur,pageLayout,load,setStyle,move,position,focusAnchor,search,replaceFound,clearSearch,fillImages,exportBody}
 send('initialized')

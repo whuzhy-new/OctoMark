@@ -22,7 +22,7 @@ export function readingCaret(article){
        !s.rangeCount || !s.isCollapsed || !el.contains(s.focusNode))return hide()
     const range=s.getRangeAt(0)
     let rect=range.getBoundingClientRect()
-    if(!rect.height)rect=el.querySelector('br')?.getBoundingClientRect()
+    if(!rect.height)rect=el.querySelector('br')?.getBoundingClientRect()??el.getBoundingClientRect()
     if(!rect?.height)return hide()
     const clip=el.closest('.table-wrap,pre')?.getBoundingClientRect()
     if(clip && (rect.left<clip.left || rect.left>clip.right))return hide()

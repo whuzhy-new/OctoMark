@@ -97,6 +97,7 @@ import WebKit
         check(doc.editor?.view.window === window && doc.reader == nil,"快速切换模式后只保留可见的编辑器")
         app.beginFind()
         await Capture.wait(0.36)
+        app.prefs.openMode = .edit
         app.newDocument(name:"动效测试")
         guard let next = app.active,next !== doc else { throw FileFailure("新建测试标签失败") }
         await Capture.wait(0.45)

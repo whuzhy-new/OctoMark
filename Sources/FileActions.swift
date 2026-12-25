@@ -7,25 +7,47 @@ import UniformTypeIdentifiers
     private weak var recipient:Manuscript?
     private let selection:NSRange?
     private let revision:Int?
+    private let lead:String
     init(_ doc:Manuscript?) {
-        recipient = doc?.mode == .read ? nil:doc
-        selection = doc?.editor?.view?.selectedRange() ?? doc?.selection
+        recipient = doc
+        if let doc, doc.mode == .read {
+            // An inactive reading position is a scroll bookmark. It must
+            // never replace a text selection left over from an earlier edit.
+            let target = doc.imageInsertion
+            selection = target.range
+            lead = target.lead
+        } else {
+            selection = doc?.editor?.view?.selectedRange() ?? doc?.selection
+            lead = ""
+        }
         revision = doc?.revision
     }
     func accept(_ urls:[URL],in app:Workspace) {
         var documents = [URL]()
         var point = selection
+        var prefix = lead
         let eligible = recipient?.revision == revision
         var failed = false
         for url in urls {
             if UTType(filenameExtension:url.pathExtension)?.conforms(to:.image) == true {
                 guard let doc = recipient,eligible,app.docs.contains(where:{$0 === doc}) else {failed=true;continue}
-                app.addImage(from:url,to:doc,at:point)
+                let rev = doc.revision
+                app.addImage(from:url,to:doc,at:point,lead:prefix)
+                if rev != doc.revision {prefix = ""}
                 point=doc.selection
             } else {documents.append(url)}
         }
         if !documents.isEmpty {app.start(documents)}
-        if failed {app.fail("请在要插入图片的文稿中打开编辑区，再拖入图片。")}
+        if failed {app.fail("文稿已关闭或内容有变化，请重新拖入图片。")}
+    }
+}
+
+extension Manuscript {
+    var imageInsertion:(range:NSRange,lead:String) {
+        guard mode == .read else {return (selection,"")}
+        if readingStyles != nil {return (selection,readingGap)}
+        let end = text.utf16.count - (text.hasSuffix("\n") ? 1 : 0)
+        return (NSRange(location:end,length:0),end==0 || text.hasSuffix("\n\n") ? "" : "\n\n")
     }
 }
 
@@ -221,25 +243,38 @@ extension Workspace {
     }
 
     func pickImage(_ doc: Manuscript) {
+        let point = doc.imageInsertion, revision = doc.revision
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.png,.jpeg,.gif,.tiff,.webP,.heic,.svg]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        addImage(from:url,to:doc)
+        guard doc.revision == revision else {notify("文稿已更改，请重新选择插入位置");return}
+        addImage(from:url,to:doc,at:point.range,lead:point.lead)
     }
 
-    func addImage(from url: URL,to doc: Manuscript,at selection:NSRange? = nil) {
+    func pasteImage(to doc:Manuscript) {
+        let bytes:Data?
+        if let png = pasteboard.data(forType:.png) {bytes = png}
+        else if let data = pasteboard.data(forType:.tiff), let rep = NSBitmapImageRep(data:data) {
+            bytes = rep.representation(using:.png,properties:[:])
+        } else {bytes = nil}
+        guard let bytes, bytes.count < 32_000_000 else {fail("请粘贴小于 32 MB 的图片。");return}
+        let point = doc.imageInsertion
+        attach(bytes,extension:"png",alt:"图片",to:doc,at:point.range,lead:point.lead)
+    }
+
+    func addImage(from url: URL,to doc: Manuscript,at selection:NSRange? = nil,lead:String = "") {
         do {
             guard (try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0) < 32_000_000 else { throw FileFailure("请先将图片压缩到 32 MB 以内。") }
             let data = try Data(contentsOf:url)
             if ["png","jpeg","jpg","gif","webp","svg"].contains(url.pathExtension.lowercased()) {
-                attach(data,extension:url.pathExtension,alt:url.stem,to:doc,at:selection)
+                attach(data,extension:url.pathExtension,alt:url.stem,to:doc,at:selection,lead:lead)
             } else if let rep = NSBitmapImageRep(data:data), let png = rep.representation(using:.png,properties:[:]) {
-                attach(png,extension:"png",alt:url.stem,to:doc,at:selection)
+                attach(png,extension:"png",alt:url.stem,to:doc,at:selection,lead:lead)
             } else { fail("无法解码这张图片。") }
         } catch { fail(error.localizedDescription) }
     }
 
-    func attach(_ data: Data, extension ext: String, alt: String, to doc: Manuscript,at selection:NSRange? = nil) {
+    func attach(_ data: Data, extension ext: String, alt: String, to doc: Manuscript,at selection:NSRange? = nil,lead:String = "") {
         guard docs.contains(where:{$0 === doc}), doc.editor?.view.hasMarkedText() != true else {fail("请先结束当前输入，再插入图片。");return}
         let parent = doc.url.deletingLastPathComponent()
         let folder = parent.appendingPathComponent("assets",isDirectory:true)
@@ -251,9 +286,10 @@ extension Workspace {
             let file = Library.unique("image-" + UUID().uuidString.prefix(10),in:folder,extension:ext)
             try data.write(to:file,options:.withoutOverwriting)
             let label = alt.replacingOccurrences(of:"]",with:"").replacingOccurrences(of:"[",with:"")
-            let edit = MarkdownEdit.apply(.insert("![\(label)](assets/\(file.lastPathComponent))"),text:doc.text,selection:selection ?? doc.selection)
+            let edit = MarkdownEdit.apply(.insert(lead+"![\(label)](assets/\(file.lastPathComponent))"),text:doc.text,selection:selection ?? doc.selection)
+            if doc.mode == .read && active === doc {doc.readingStyles = []}
             if let editor = doc.editor {editor.apply(edit,refocus:doc === active)}
-            else {applyBuffer(doc,edit:edit)}
+            else {applyBuffer(doc,edit:edit);doc.reader?.focusPaper()}
             notify("图片已存入同级 assets 文件夹")
         } catch { fail("图片未插入。\(error.localizedDescription)") }
     }

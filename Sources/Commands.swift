@@ -11,8 +11,8 @@ extension Workspace {
     func format(_ action: EditAction) {
         guard let doc = active else { return }
         if doc.mode == .read {
-            if let styles = doc.readingStyles, let reader = doc.reader {
-                if styles.contains("code") {return}
+            if let reader = doc.reader {
+                if doc.readingStyles?.contains("code") == true {return}
                 let marker: String?
                 switch action {
                 case .bold: marker = "**"
@@ -22,24 +22,33 @@ extension Workspace {
                 default: marker = nil
                 }
                 if let marker {
-                    reader.invoke("return window.paperAPI.format(marker)",["marker":marker])
+                    reader.focusPaper()
+                    reader.invoke("return window.paperAPI.format(marker, caret, length)",
+                                  ["marker":marker,"caret":doc.selection.location,"length":doc.selection.length])
                     return
                 }
             }
-            // A sheet may temporarily take focus away from WebKit.
-            if doc.readingStyles == nil {
-                switch action {
-                case .link,.table: break
-                default: setMode(.edit)
-                }
-            }
         }
-        var change = MarkdownEdit.apply(action,text:doc.text,selection:doc.selection,reading:doc.mode == .read)
+        var source = doc.text, selection = doc.selection
+        if doc.mode == .read && !doc.readingGap.isEmpty && selection.length == 0 &&
+            selection.location == source.utf16.count - (source.hasSuffix("\n") ? 1 : 0) {
+            let gap = TextEdit.literal(doc.readingGap,range:selection)
+            source = gap.applying(source)
+            selection = gap.selection
+        }
+        var change = MarkdownEdit.apply(action,text:source,selection:selection,reading:doc.mode == .read)
         if doc.mode == .read {
             if case .code = action {
                 change.selection = NSRange(location:change.range.location+change.value.utf16.count,length:0)
             }
+            if source.utf16.count != doc.text.utf16.count {
+                change = .difference(from:doc.text,to:change.applying(source),selection:change.selection)
+            }
+            // A native menu or sheet may have taken focus. Return to the
+            // mapped reading selection after the edit instead of changing modes.
+            if doc.readingStyles == nil { doc.readingStyles = [] }
             applyBuffer(doc,edit:change)
+            doc.reader?.focusPaper()
             return
         }
         if let editor = doc.editor { editor.apply(change) }
@@ -61,7 +70,6 @@ extension Workspace {
     }
     func beginFind(replace:Bool = false) {
         guard let doc = active else { return }
-        if replace && doc.mode == .read { setMode(.edit) }
         let selected = (doc.text as NSString).substring(with:MarkdownEdit.safe(doc.selection,in:doc.text))
         if !selected.isEmpty && selected.utf16.count<120 && !selected.contains("\n") && doc.mode != .read { doc.query = selected }
         doc.findShown = true
@@ -72,6 +80,11 @@ extension Workspace {
         guard let doc = active else { return }
         if doc.mode == .read { doc.reader?.find(delta) }
         else { doc.editor?.find(delta) }
+    }
+    func replaceFound(all:Bool) {
+        guard let doc = active else {return}
+        if doc.mode == .read {doc.reader?.replace(all:all)}
+        else {doc.editor?.replace(all:all)}
     }
     func endFind() {
         guard let doc = active else { return }

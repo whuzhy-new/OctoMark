@@ -64,16 +64,21 @@ enum MarkdownEdit {
             if range.length > 0 && source.character(at:NSMaxRange(range)-1) == 10 { range.length -= 1 }
             let lines = source.substring(with:range).components(separatedBy:"\n")
             let re = try! NSRegularExpression(pattern:pattern)
+            let several = reading && lines.count>1
             let clear = toggle && lines.allSatisfy { line in
                 let value = String(line.drop(while:{$0==" " || $0=="\t"}))
+                if several && value.isEmpty {return true}
                 if let matches {return value.range(of:matches,options:.regularExpression) != nil}
                 return value.hasPrefix(target(0))
             }
-            let result = lines.enumerated().map { i,line -> String in
+            var index = 0
+            let result = lines.map { line -> String in
                 let space = line.prefix { $0 == " " || $0 == "\t" }
                 let original = String(line.dropFirst(space.count))
+                if several && original.isEmpty {return line}
+                defer {index+=1}
                 let content = re.stringByReplacingMatches(in:original,range:NSRange(location:0,length:original.utf16.count),withTemplate:"")
-                return space+(clear ? "" : target(i))+content
+                return space+(clear ? "" : target(index))+content
             }.joined(separator:"\n")
             let count = result.utf16.count
             let shift = min(count,max(0,sel.location-range.location + count-range.length))
@@ -104,7 +109,7 @@ enum MarkdownEdit {
                 $0.drop(while:{$0==" "}).prefix(while:{$0=="`"}).count
             }.max() ?? 0
             let fence = String(repeating:"`",count:max(3,longest+1))
-            return block(fence+"\n",chosen.isEmpty ? "在这里输入代码" : chosen,"\n"+fence)
+            return block(fence+"\n",chosen.isEmpty && !reading ? "在这里输入代码" : chosen,"\n"+fence)
         case .math: return block("$$\n",chosen.isEmpty ? "E = mc^2" : chosen,"\n$$")
         case .rule: return block("---\n\n","","")
         case .insert(let value): return .literal(value,range:sel)
@@ -116,6 +121,11 @@ enum MarkdownEdit {
             let cols = min(max(cols,1),12)
             let names = (1...cols).map { "列 \($0)" }
             let cell = "| "+Array(repeating:" ",count:cols).joined(separator:" | ")+" |"
+            if reading {
+                let divider = "| "+Array(repeating:"---",count:cols).joined(separator:" | ")+" |"
+                let table = [cell,divider]+Array(repeating:cell,count:min(max(1,rows),50))
+                return block("| ","",String(table.joined(separator:"\n").dropFirst(2)))
+            }
             let header = "| "+names.joined(separator:" | ")+" |"
             let rule = "| "+Array(repeating:"---",count:cols).joined(separator:" | ")+" |"
             let table = [header,rule]+Array(repeating:cell,count:min(max(1,rows),50))

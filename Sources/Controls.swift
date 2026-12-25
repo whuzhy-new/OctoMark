@@ -203,7 +203,6 @@ struct FindBar:View {
         VStack(spacing:0) {
             HStack {
                 ToolButton("chevron.right",doc.replaceShown ? "收起替换" : "展开替换",active:doc.replaceShown,size:24,disclosure:true) {
-                    if doc.mode == .read { app.setMode(.edit) }
                     doc.replaceShown.toggle()
                 }
                 TextField("查找",text:$doc.query).focused($focus)
@@ -221,8 +220,8 @@ struct FindBar:View {
                 HStack {
                     TextField("替换为",text:$doc.replacement).textFieldStyle(.roundedBorder)
                     Group {
-                        Button("替换"){doc.editor?.replace(all:false)}
-                        Button("全部替换"){doc.editor?.replace(all:true)}
+                        Button("替换"){app.replaceFound(all:false)}
+                        Button("全部替换"){app.replaceFound(all:true)}
                     }.disabled(doc.query.isEmpty || doc.resultText.isEmpty || doc.resultText=="0 / 0")
                 }.padding(.leading,32).padding(.top,7)
             }

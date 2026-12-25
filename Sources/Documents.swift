@@ -101,7 +101,6 @@ extension Workspace {
             if wasReading && !wasTyping && mode != .read && abs(doc.index.line(at:doc.selection.location) - doc.visibleLine) > 8 {
                 doc.selection = NSRange(location:doc.index.offset(at:doc.visibleLine),length:0)
             }
-            if mode == .read { doc.replaceShown = false }
             if doc.findShown {
                 doc.resultText = ""
                 DispatchQueue.main.async { [weak self, weak doc] in
@@ -149,7 +148,7 @@ extension Workspace {
         let target = Library.unique(name,in:folder ?? library.files,reserved:reservedDocument)
         do {
             try TextSource.Format().bytes(text).write(to:target,options:.withoutOverwriting)
-            _ = open(target,mode:.edit)
+            _ = open(target,mode:prefs.openMode)
             rescan()
         } catch { fail("新建失败。\(error.localizedDescription)") }
     }

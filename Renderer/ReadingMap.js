@@ -82,7 +82,7 @@ export function mapReading(state){
     if(token.type!=='inline')continue
     const table=tableRow>=0
     const lines=token.content.split('\n')
-    let line=0,raw=lines[0],pos=0,base=-1
+    let line=0,raw=lines[0],pos=0,base=-1,missingCell
     const original=s=>table?s.replaceAll('|','\\|'):s
     function locate(){
       base=-1
@@ -92,12 +92,21 @@ export function mapReading(state){
       const row=state.src.slice(starts[n],starts[n+1]==null?undefined:starts[n+1]-1)
       if(table){
         const cells=row.split(/(?<!\\)\|/u)
-        if(!cells[0].trim())cells.shift()
+        const lead=!cells[0].trim() && cells.length>1?cells.shift().length+1:0
+        const trailing=cells.length>0 && !cells.at(-1).trim() && /(?<!\\)\|[ \t]*$/.test(row)
+        if(trailing)cells.pop()
         const index=cell++
-        if(index>=cells.length || cells[index].trim()!==original(raw))return
-        let offset=row.indexOf(cells[0],row.indexOf('|')===row.search(/\S/)?row.indexOf('|')+1:0)
+        if(index>=cells.length){
+          if(!raw){
+            base=starts[n]+row.length
+            missingCell=(trailing?' ':' | ')+'  | '.repeat(index-cells.length)
+          }
+          return
+        }
+        if(cells[index].trim()!==original(raw))return
+        let offset=lead
         for(let j=0;j<index;j++)offset+=cells[j].length+1
-        base=starts[n]+offset+cells[index].indexOf(original(raw))
+        base=starts[n]+offset+(raw?cells[index].indexOf(original(raw)):Math.floor(cells[index].length/2))
       }else if(raw){
         const offset=row.lastIndexOf(raw)
         if(offset>=0)base=starts[n]+offset
@@ -180,6 +189,15 @@ export function mapReading(state){
       }
     }
     flush()
+    // An empty cell has no text token. Its caret still needs a unique source
+    // position between the pipes. GFM also pads incomplete rows visually.
+    if(storing && table && !raw && base>=0 && !result.length){
+      const open=new state.Token('writing_open','span',1)
+      open.attrSet('data-write',String(storing.length))
+      storing.push({start:base,line:tableRow,prefix:'',table:true,missingCell,
+        text:'',raw:'',chars:[],offsets:[0]})
+      result.push(open,new state.Token('writing_close','span',-1))
+    }
     // Links, inline code and checkboxes have no editable text node at their
     // trailing edge. Give the caret a real, zero-length host outside the object.
     if(storing && base>=0 && !table && pos===raw.length && marks.length===0 &&
@@ -191,7 +209,8 @@ export function mapReading(state){
       if(emptyTask || start===state.env.caret){
         const open=new state.Token('writing_open','span',1)
         open.attrSet('data-write',String(storing.length))
-        storing.push({start,line:row,prefix:state.src.slice(starts[row],base),raw:'',text:'',chars:[],offsets:[0]})
+        storing.push({start,line:row,prefix:state.src.slice(starts[row],base),raw:'',text:'',chars:[],offsets:[0],
+          taskGap:emptyTask && start===base+pos})
         result.push(open,new state.Token('writing_close','span',-1))
       }
     }

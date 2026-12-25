@@ -32,6 +32,8 @@ struct Feedback: Identifiable {
     @Published var progress: Double = 0
     @Published var foldedHeadings = Set<String>()
     @Published var readingAnchor: CGRect?
+    // The gap after the last block exists visually until the first edit.
+    var readingGap = ""
     @Published var readingStyles: Set<String>? {
         didSet { if readingStyles == nil && readingAnchor != nil { readingAnchor = nil } }
     }

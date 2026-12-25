@@ -1,10 +1,14 @@
-import {markdownInput,blockEnd} from './ReadingMarkdown.js'
+import {markdownInput,blockEnd,unlist,literalInput} from './ReadingMarkdown.js'
 import {readingTools} from './ReadingTools.js'
-import {render} from './Markdown.js'
+import {render,blockTokens} from './Markdown.js'
+import {indentMarkdown} from './Indent.js'
+import {reorder,insertItem} from './ReadingBlocks.js'
 import {readingSelection} from './ReadingSelection.js'
 import {readingCaret} from './ReadingCaret.js'
+import {readingSurface} from './ReadingSurface.js'
+import {rangeOperation,replaceMatches} from './ReadingRange.js'
 import {indentCode} from './ReadingCode.js'
-import {letters,boundary,changedRange,groups,inserted,plain,encode,tags,toggled} from './ReadingModel.js'
+import {letters,boundary,changedRange,groups,inserted,plain,encode,serialize,tags,toggled} from './ReadingModel.js'
 
 function selectionIn(el){
   const s=getSelection()
@@ -36,6 +40,7 @@ function enable(el,id,code=false){
   el.contentEditable='true'
   el.setAttribute('role','textbox')
   el.setAttribute('aria-label','编辑正文')
+  el.setAttribute('aria-multiline','true')
   el.spellcheck=false
   if(code){
     el.setAttribute('aria-label','编辑代码')
@@ -80,17 +85,112 @@ function draw(el,chars,start,end,highlight){
 
 // Only editable text is sent across the bridge. Non-text nodes stay in the
 // original Markdown and retain their own actions (links, images, task boxes).
-export function readingEditor(article,send,onChange,compatible,typeset){
+export function readingEditor(article,send,onChange,compatible,typeset,sourceText){
   const cursor=readingCaret(article)
-  let runs=[],version=0,sequence=0,active=null,composition=null,sticky=null,dirty=false
+  let runs=null,version=0,sequence=0,active=null,composition=null,sticky=null,dirty=false
   let finishTimer,styleKey=''
   const selection=readingSelection(article,{
-    active:()=>active,enabled:()=>!!runs && !composition,resume:deferFinish
+    active:()=>active,enabled:()=>!!runs && !composition,resume:deferFinish,
+    focus:focusHost,neighbor,changeRange,rangeChanged,endRange:()=>send('writing',{version}),
+    redraw:()=>typeset(null),history:redo=>send('readHistory',{version,redo})
   })
-  const tools=readingTools(article,{convert,context,anchor(rect){
+  const surface=readingSurface(article,{
+    enabled:()=>!!runs && !composition,focus:focusHost,focusEdge,append:appendParagraph
+  })
+  const tools=readingTools(article,{convert,context,moveBlock,insertBeside,dragGroup:selection.dragGroup,anchor(rect){
     announce()
     send('readToolbar',{version,rect})
-  },enabled:()=>!!runs && !composition && !selection.wide()})
+  },enabled:()=>!!runs && !composition})
+  function focusHost(el,at,end=at){
+    if(!el?.isConnected || !el.isContentEditable)return
+    if(document.activeElement!==el)el.focus({preventScroll:true})
+    setSelection(el,at,end)
+    cursor.afterInput()
+    announce()
+  }
+  // A paragraph can consist entirely of a link or inline code. The object
+  // keeps its click action. Create an empty insertion point only when the
+  // author actually clicks beside it. Never guess the length of a URL.
+  function focusEdge(block,first){
+    const el=first?block.firstElementChild:block.lastElementChild
+    if(!el?.matches('a,code,img,.missing,.katex,.math-error'))return false
+    const source=sourceText()
+    const line=+(block.dataset.line??block.closest('[data-line]')?.dataset.line)
+    const token=blockTokens(source).find(t=>t.type==='inline' && t.map?.[0]===line)
+    if(!token?.content)return false
+    const parts=token.content.split('\n')
+    const row=first?line:line+parts.length-1
+    const content=first?parts[0]:parts.at(-1)
+    const lines=source.split('\n')
+    const column=lines[row]?.lastIndexOf(content)??-1
+    if(column<0 || !content)return false
+    const prefix=lines[row].slice(0,column)
+    const start=(row?lines.slice(0,row).join('\n').length+1:0)+column+(first?0:content.length)
+    const span=document.createElement('span')
+    enable(span,runs.length)
+    runs.push({start,line:row,prefix,text:'',raw:'',chars:[],offsets:[0]})
+    if(first)el.before(span)
+    else el.after(span)
+    focusHost(span,0)
+    return true
+  }
+  function emptyParagraph(start,line,pending){
+    const p=document.createElement('p'),span=document.createElement('span')
+    p.dataset.line=String(line)
+    if(pending)p.dataset.draft=''
+    enable(span,runs.length)
+    span.append(document.createElement('br'))
+    p.append(span);article.append(p)
+    runs.push({start,raw:'',text:'',chars:[],offsets:[0],line,prefix:'',pending})
+    return span
+  }
+  function appendParagraph(){
+    if(!runs || composition)return
+    const source=sourceText()
+    // Preserve the file's final LF. It terminates the *new* last paragraph.
+    const start=source.length-(source.endsWith('\n')?1:0)
+    let lead=start?'\n\n':''
+    const lines=source.slice(0,start).split('\n')
+    // If the author left a code fence open, do not turn the new paragraph
+    // into more code. Close the fence only when the first character is typed.
+    const tail=article.lastElementChild
+    if(tail?.matches('.listing,.diagram,.equation')){
+      const line=+tail.dataset.line
+      const fence=lines[line]?.match(/^( {0,3})(\x60{3,}|~{3,})/)
+      if(fence && (line===lines.length-1 || !lines.at(-1).trim().startsWith(fence[2]))){
+        lead='\n'+fence[1]+fence[2]+lead
+      }
+    }
+    const line=lines.length+lead.split('\n').length-2
+    focusHost(emptyParagraph(start,line,lead),0)
+  }
+  function insertBeside(node,before=false){
+    if(!runs || composition || !node.isConnected)return
+    const block=node.closest('#paper > *')
+    if(!block)return
+    const ctx=context()
+    const prior=ctx?ctx.run.start+ctx.run.offsets[ctx.start]:null
+    const source=sourceText()
+    if(node.matches('li')){
+      const edit=insertItem(source,+node.dataset.line,before)
+      if(edit){
+        record(0,source,edit.text,prior??Math.min(edit.caret,source.length),edit.caret,false)
+        return typeset(edit.caret)
+      }
+    }
+    const next=before?block:block.nextElementSibling
+    if(!next)return surface.end()
+    const element=next.querySelector('[contenteditable=true]')
+    if(!before && next.matches('p') && !next.textContent && element && !next.querySelector('img,.missing')){
+      return focusHost(element,0)
+    }
+    const line=+(next.dataset.line??next.querySelector('[data-line]')?.dataset.line)
+    if(!Number.isInteger(line))return
+    const start=line?source.split('\n').slice(0,line).join('\n').length+1:0
+    const lead=!line || source[start-2]==='\n'?'':'\n'
+    record(start,'',lead+'\n\n',prior??start,start+lead.length,false)
+    typeset(start+lead.length)
+  }
   function context(){
     if(!active)return null
     const sel=selectionIn(active)
@@ -124,15 +224,25 @@ export function readingEditor(article,send,onChange,compatible,typeset){
       }
     }
     const caret=run.start+left,length=right-left
-    const key=styles.join(',')+';'+caret+';'+length
+    const key=styles.join(',')+';'+caret+';'+length+';'+(run.pending??'')
     if(key!==styleKey){
       styleKey=key
-      send('writing',{version,styles,caret,length})
+      send('writing',{version,styles,caret,length,gap:run.pending??''})
     }
   }
   function finish(){
     if(!active)return
     if(composition)commitComposition()
+    const pending=active?.closest('[data-draft]')
+    if(pending){
+      const id=+active.dataset.write
+      queueMicrotask(()=>{
+        if(pending.isConnected && pending.hasAttribute('data-draft') && !pending.contains(active)){
+          pending.remove()
+          runs[id]=null
+        }
+      })
+    }
     active=null;sticky=null;styleKey=''
     send('writing',{version})
     deferFinish()
@@ -147,12 +257,27 @@ export function readingEditor(article,send,onChange,compatible,typeset){
   }
   // Both the source change and the DOM split happen before the next key.
   // Keep the WebKit surface alive so a new block can receive input immediately.
-  function commit(run,before,raw,previous,caret,typing,base=run.start){
-    if(raw===before)return
+  function record(base,before,raw,previous,caret,typing,literal){
     column=null
     const delta=changedRange(before,raw)
     send('readEdit',{version,sequence:++sequence,location:base+delta.start,
-      old:before.slice(delta.start,delta.end),value:delta.value,caret,previous,typing})
+      old:before.slice(delta.start,delta.end),value:delta.value,caret,previous,typing,...(literal?{literal}:{})})
+    dirty=true
+    onChange(base,before,raw)
+    surface.refresh(sourceText())
+  }
+  function commit(run,before,raw,previous,caret,typing,base=run.start,literal){
+    if(raw===before)return
+    if(run.pending){
+      const lead=run.pending
+      raw=lead+raw
+      caret+=lead.length
+      run.start+=lead.length
+      run.pending=null
+      active.parentElement.removeAttribute('data-draft')
+      if(literal)literal={...literal,value:lead+literal.value,caret:literal.caret+lead.length}
+    }
+    record(base,before,raw,previous,caret,typing,literal)
     const shift=raw.length-before.length
     const lines=raw.split('\n').length-before.split('\n').length
     if(shift || lines)for(const other of runs){
@@ -164,8 +289,6 @@ export function readingEditor(article,send,onChange,compatible,typeset){
       if(!(active.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING))continue
       for(const key of ['task','line'])if(el.dataset[key]!=null)el.dataset[key]=String(+el.dataset[key]+lines)
     }
-    dirty=true
-    onChange(base,before,raw)
   }
   function present(el,run,start,end,marks,typed=false){
     if(active!==el)el.focus({preventScroll:true})
@@ -175,21 +298,21 @@ export function readingEditor(article,send,onChange,compatible,typeset){
     announce()
     tools.changed(typed)
   }
-  function apply(run,chars,start,end,prior,typing,marks,typed=typing){
+  function apply(run,chars,start,end,prior,typing,marks,typed=typing,literal){
     const encoded=run.code?run.encode(chars):encode(chars,compatible)
     if(!encoded){
       draw(active,run.chars,prior,prior)
       send('readUnsupported',{version})
       return
     }
-    commit(run,run.raw,encoded.raw,run.start+run.offsets[prior],run.start+encoded.offsets[end],typing)
+    commit(run,run.raw,encoded.raw,run.start+run.offsets[prior],run.start+encoded.offsets[end],typing,run.start,literal)
     Object.assign(run,encoded,{chars})
     present(active,run,start,end,marks,typed)
   }
 
-  function structural(ctx,raw,at){
+  function structural(ctx,raw,at,literal){
     const {run,start}=ctx
-    commit(run,run.raw,raw,run.start+run.offsets[start],run.start+at,false)
+    commit(run,run.raw,raw,run.start+run.offsets[start],run.start+at,false,run.start,literal)
     typeset(run.start+at)
   }
   function split(ctx,soft){
@@ -201,8 +324,17 @@ export function readingEditor(article,send,onChange,compatible,typeset){
     }
     if(run.table)return replace(ctx,'\n',false)
     if(!soft){
+      if(!run.raw && !start && !end && !active.nextSibling &&
+          (!active.previousSibling || active.previousElementSibling?.matches('input[data-task]'))){
+        const item=active.closest('li')
+        if(item && item.querySelector('[data-write]')===active){
+          if(item.matches('li li') && indentBlock(run.start,run.start,true))return
+          if(backspaceAtStart(ctx))return
+        }
+        if(clearPrefix(ctx,true))return
+      }
       const change=blockEnd(ctx,active)
-      if(change)return structural(ctx,change.raw,change.at)
+      if(change)return structural(ctx,change.raw,change.at,literalInput(ctx,'',compatible))
     }
     const el=active,block=el.parentElement
     const item=el.closest('li')
@@ -229,8 +361,9 @@ export function readingEditor(article,send,onChange,compatible,typeset){
       separator='\n'+prefix+(task?'[ ] ':'')
     }
     const raw=a.raw+separator+b.raw
-    const at=run.start+a.raw.length+separator.length
-    commit(run,run.raw,raw,run.start+run.offsets[start],at+b.offsets[0],false)
+    const offset=a.raw.length+separator.length
+    commit(run,run.raw,raw,run.start+run.offsets[start],run.start+offset+b.offsets[0],false)
+    const at=run.start+offset
     Object.assign(run,a,{chars:left})
     const line=run.line+(a.raw+separator).split('\n').length-1
     const next={...b,start:at,chars:right,line,prefix,join:{separator,soft,list}}
@@ -261,15 +394,105 @@ export function readingEditor(article,send,onChange,compatible,typeset){
     present(span,next,0,0,soft?marks:right[0]?.marks??[])
   }
 
+  // A new item and a reloaded item share this boundary. Test the current
+  // source too, so the start of a run after a link cannot remove a marker.
+  function backspaceAtStart({run}){
+    if(run.pending){
+      const host=neighbor(active,false)
+      if(host)focusHost(host,host.textContent.length)
+      else active.blur()
+      return true
+    }
+    const item=active.closest('li')
+    if(item && !run.code && !run.table && item.querySelector('[data-write]')===active){
+      const edit=unlist(sourceText(),run.start)
+      if(edit){
+        commit(run,edit.row,edit.raw,run.start+run.offsets[0],edit.caret,false,edit.base)
+        typeset(edit.caret)
+        return true
+      }
+    }
+    const block=active.parentElement
+    if(!active.previousSibling && block.matches('p') && block.previousElementSibling?.matches('ol,ul')){
+      return joinListTail(block.previousElementSibling,run)
+    }
+    if(!run.join && !active.previousSibling && block.matches('p') &&
+       block.previousElementSibling?.matches('p,h1,h2,h3,h4,h5,h6')){
+      const left=block.previousElementSibling.lastElementChild
+      if(left?.matches('a,code,img,.katex,.missing') && run.line===+block.previousElementSibling.dataset.line+2){
+        const source=sourceText()
+        const end=source.lastIndexOf('\n',source.lastIndexOf('\n',run.start-1)-1)
+        const gap=source.slice(end,run.start)
+        if(/^\n[ \t]*\n[ \t]*$/.test(gap)){
+          record(end,gap,'',run.start+run.offsets[0],end,false)
+          typeset(end)
+          return true
+        }
+      }
+    }
+    if(!run.join || run.join.list)return clearPrefix({run})
+    joinPrevious(run)
+    return true
+  }
+  // A second Return on the empty last line ends a quote. Backspace at
+  // the start of a heading or quote removes its format before joining text.
+  function clearPrefix({run},enter=false){
+    if(run.code || run.table || active.previousSibling || !run.prefix)return false
+    const block=active.parentElement
+    const source=sourceText()
+    let start=run.start-run.prefix.length, value
+    if(block.matches('h1,h2,h3,h4,h5,h6') && /^ {0,3}#{1,6}[ \t]+$/.test(run.prefix)){
+      value=''
+    }else if(block.matches('blockquote > p') && /^ {0,3}>[ \t]*$/.test(run.prefix)){
+      if(start>=3 && source.slice(start-3,start)==='\n>\n'){
+        start-=3;value='\n\n'
+      }else value=start && source[start-2]!=='\n'?'\n':''
+    }else return false
+    if(!enter && !run.raw && !block.matches('h1,h2,h3,h4,h5,h6') && block.previousElementSibling && run.join)return false
+    const at=start+value.length
+    let stop=run.start
+    if(!value && block.matches('h1,h2,h3,h4,h5,h6') && !active.nextSibling){
+      const closing=source.slice(run.start+run.raw.length).match(/^[ \t]+#+[ \t]*(?=\n|$)/)
+      if(closing){value=run.raw;stop+=run.raw.length+closing[0].length}
+    }
+    record(start,source.slice(start,stop),value,run.start+run.offsets[0],at,false)
+    typeset(at)
+    return true
+  }
+
+  // A paragraph after a list belongs at the very end of its last item.
+  // Never skip over a nested block, an unrendered definition or a blank line.
+  function joinListTail(list,run){
+    let tail=list.lastElementChild
+    while(tail?.matches('li,ol,ul,p'))tail=tail.lastElementChild
+    if(!tail?.parentElement.matches('li,li > p'))return false
+    const source=sourceText()
+    const prior=runs[+tail.dataset.write]
+    let end
+    if(prior && tail.isContentEditable){
+      end=prior.start+prior.raw.length
+    }else if(tail.matches('a,code,img') && run.line===+tail.closest('[data-line]').dataset.line+2){
+      // A trailing inline object has no editing host. Keep its spelling intact.
+      end=source.lastIndexOf('\n',source.lastIndexOf('\n',run.start-1)-1)
+    }else return false
+    const separator=source.slice(end,run.start)
+    if(!/^[ \t]*\n(?:[ \t]*>)*[ \t]*\n(?:[ \t]*>)*[ \t]*$/.test(separator))return false
+    if(prior){
+      joinPrevious(run,active,{separator,tail})
+    }else{
+      commit(run,separator,'',run.start+run.offsets[0],end,false,end)
+      typeset(end)
+    }
+    return true
+  }
+
   // Backspace at the start of a freshly split block reverses the delimiter
   // and joins both mark stacks as one undoable edit.
-  function joinPrevious(run,right=active){
-    if(!run.join)return
-    const {separator,soft,list}=run.join
-    const block=list?right.closest('li'):right.parentElement
+  function joinPrevious(run,right=active,{separator,soft,tail}=run.join){
+    const block=right.parentElement
     const previous=soft?right.previousElementSibling:block.previousElementSibling
     const left=soft?(previous?.matches('br')?previous.previousElementSibling:previous)
-      :previous && [...previous.querySelectorAll('[data-write]')].at(-1)
+      :tail ?? (previous && [...previous.querySelectorAll('[data-write]')].at(-1))
     if(!left?.isContentEditable)return
     const prior=runs[+left.dataset.write]
     if(!prior || prior.start+prior.raw.length+separator.length!==run.start)return
@@ -281,6 +504,8 @@ export function readingEditor(article,send,onChange,compatible,typeset){
     const before=right===active?run.start+run.offsets[0]:prior.start+prior.offsets[at]
     commit(prior,prior.raw+separator+run.raw,encoded.raw,before,
       prior.start+encoded.offsets[at],false)
+    // The following items may now belong to the same list again.
+    if(tail)return typeset(prior.start+encoded.offsets[at])
     runs[+right.dataset.write]=null
     Object.assign(prior,encoded,{chars})
     if(soft){
@@ -303,11 +528,21 @@ export function readingEditor(article,send,onChange,compatible,typeset){
   function replace(ctx,value,typing=true,typed=typing){
     const {run,start,end,marks}=ctx
     value=value.replace(/\r\n?/g,'\n').replace(/\0/g,'')
-    if(value && !run.code && !run.table && !marks.length){
-      const md=markdownInput(ctx,active,value,typed)
-      if(md?.structural)return structural(ctx,md.raw,md.at)
+    if(run.taskGap && value){
+      const data=serialize(inserted(value,marks))
+      return structural(ctx,' '+data.raw,1+data.offsets[value.length])
+    }
+    if(run.missingCell && value){
+      const data=serialize(inserted(value,marks,true))
+      const content=run.missingCell+data.raw
+      return structural(ctx,content+' |',content.length)
+    }
+    if(value && !run.code && !run.table){
+      const md=markdownInput(ctx,active,value,typed,compatible)
+      const literal=typed && (md?.structural || md?.parsed)?literalInput(ctx,value,compatible):undefined
+      if(md?.structural)return structural(ctx,md.raw,md.at,literal)
       if(md){
-        if(md.parsed)return apply(run,md.chars,md.at,md.at,start,false,[])
+        if(md.parsed)return apply(run,md.chars,md.at,md.at,start,false,[],false,literal)
         // Delimiters which are still being typed stay visible and verbatim.
         // In particular, do not treat the first closing star of **x** as italic.
         commit(run,run.raw,md.raw,run.start+run.offsets[start],run.start+md.offsets[md.at],typing && start===end)
@@ -316,9 +551,98 @@ export function readingEditor(article,send,onChange,compatible,typeset){
       }
     }
     const additions=run.code?letters(value):inserted(value,marks,run.table)
+    // Inside strong text the first delimiter may be temporarily escaped.
+    // An explicit escape that came from disk must remain literal.
+    if(typed && start<=10 && marks.length && /^[#*\[\]>]+$/.test(value)){
+      for(const ch of additions)ch.authored=true
+    }
     const next=run.chars.slice(0,start).concat(additions,run.chars.slice(end))
     const at=start+additions.length
     apply(run,next,at,at,ctx.prior??start,typing && start===end, value.includes('\n')?[]:marks,typed)
+  }
+  function tableTab(back){
+    const cell=active.closest('td,th'),table=cell.closest('table')
+    const cells=[...table.querySelectorAll('th,td')]
+    const next=cells[cells.indexOf(cell)+(back?-1:1)]
+    if(next){
+      const el=next.querySelector('[data-write][contenteditable]')
+      if(el)focusHost(el,el.textContent.length)
+      return
+    }
+    if(back)return
+    const source=sourceText(),cols=table.rows[0].cells.length
+    const first=+table.dataset.line
+    const token=blockTokens(source).find(t=>t.type==='table_open' && t.map?.[0]===first)
+    if(!token)return
+    const rows=source.split('\n')
+    const end=rows.slice(0,token.map[1]).join('\n').length
+    const prefix=rows[first].match(/^(?:[ \t]*>[ \t]?)*[ \t]*/)[0]
+    const row='\n'+prefix+'|'+'   |'.repeat(cols)
+    const at=end+prefix.length+3
+    const ctx=context()
+    record(end,'',row,ctx.run.start+ctx.run.offsets[ctx.start],at,false)
+    typeset(at)
+  }
+  function indentBlock(prior,end,back,wide=false){
+    const source=sourceText()
+    const edit=indentMarkdown(source,prior,end,back,blockTokens(source),true)
+    if(!edit)return false
+    record(0,source,edit.text,prior,edit.start,false)
+    typeset(wide?null:edit.start,edit.end-edit.start)
+    return true
+  }
+  function rangeChanged(info){
+    if(!info?.a || !info.b)return
+    const a=runs[+info.a.host.dataset.write],b=runs[+info.b.host.dataset.write]
+    if(!a || !b || a.chars.length<info.a.at || b.chars.length<info.b.at)return
+    const start=info.all?0:a.start+a.offsets[info.a.at]
+    const end=info.all?sourceText().length:b.start+b.offsets[info.b.at]
+    if(!(end>start))return
+    const styles=['range']
+    if(a.chars[info.a.at])styles.push(...a.chars[info.a.at].marks.map(m=>tags[m]))
+    send('writing',{version,caret:start,length:end-start,styles})
+    const r=getSelection().getRangeAt(0).getBoundingClientRect()
+    if(!info.all && r.height)send('readToolbar',{version,rect:{x:r.x,y:r.y,width:r.width,height:r.height}})
+  }
+  function changeRange(info,operation){
+    if('back' in operation){
+      const a=runs[+info.a.host.dataset.write],b=runs[+info.b.host.dataset.write]
+      if(!a || !b || a.code || b.code || a.table || b.table)return false
+      return indentBlock(a.start,b.start+b.raw.length,operation.back,true)
+    }
+    const edit=rangeOperation(info,runs,sourceText(),compatible,operation)
+    if(!edit){send('readUnsupported',{version});return false}
+    const {base,before,value,previous,caret}=edit
+    if(before!==value)record(base,before,value,previous,caret,false)
+    typeset(operation.marker?null:caret)
+    return true
+  }
+  function replaceHits(matches,text){
+    if(!runs || composition || !matches.length)return 0
+    const edit=replaceMatches(matches,runs,sourceText(),text.replace(/\r\n?/g,'\n').replace(/\0/g,''),compatible)
+    if(!edit)return 0
+    const {base,before,value,count}=edit
+    if(before!==value){
+      record(base,before,value,base,base,false)
+      typeset(null)
+    }
+    return count
+  }
+  function moveBlock(block,above,below,last){
+    if(!runs || composition || !block.isConnected)return
+    const source=sourceText()
+    const ctx=context()
+    const previous=ctx?ctx.run.start+ctx.run.offsets[ctx.start]:null
+    const host=block.querySelector('[data-write][contenteditable]')
+    const at=ctx && block.contains(active)?previous:runs[+host?.dataset.write]?.start
+    const edit=reorder(source,+block.dataset.line,+above?.dataset.line,+below?.dataset.line,at,+last.dataset.line)
+    if(!edit || edit.text===source)return
+    record(0,source,edit.text,previous??edit.previous,edit.caret,false)
+    typeset(edit.caret)
+    if(!active){
+      send('writing',{version})
+      deferFinish()
+    }
   }
   // Only convert a complete, independently mapped top-level block. Reparse
   // the candidate and reject a conversion that would drop text or a link.
@@ -328,6 +652,33 @@ export function readingEditor(article,send,onChange,compatible,typeset){
     const {run,start}=ctx
     const old=active.parentElement
     const base=run.start-run.prefix.length
+    // A command after a space inserts a new block. Only its trigger and the
+    // separating space disappear, never the existing text or its formatting.
+    const suffix=trigger && trigger<run.chars.length
+    if(prefix==='image' || prefix==='link'){
+      // Leave the query selected while the native picker is open. Cancellation
+      // must not change the file; confirmation replaces exactly that query.
+      focusHost(active,start-trigger+(suffix?1:0),start)
+      send('readInsert',{version,value:prefix})
+      return
+    }
+    if(suffix || prefix==='table' || prefix==='rule' || run.pending || trigger && !prefix){
+      const head=suffix?encode(run.chars.slice(0,start-trigger),compatible)?.raw:''
+      if(head==null)return send('readUnsupported',{version})
+      const previous=run.start+run.offsets[start]
+      const lead=head?run.prefix+head+'\n\n':''
+      const row='|   |   |   |'
+      let body=prefix,at=prefix.length
+      if(prefix==='table'){body=row+'\n| --- | --- | --- |\n'+row+'\n'+row;at=2}
+      if(prefix==='rule'){body='---\n\n';at=5}
+      if(prefix==='code'){body='\x60\x60\x60\n\n\x60\x60\x60';at=4}
+      const gap=run.pending??''
+      const next=gap+lead+body
+      const caret=base+gap.length+lead.length+at
+      if(!next && run.pending)return
+      record(base,run.prefix+run.raw,next,previous,caret,false)
+      return typeset(caret)
+    }
     if(!trigger && /^#{1,6} $/.test(prefix) && !run.prefix && plain(run.chars).startsWith(prefix)){
       trigger=prefix.length
     }
@@ -363,7 +714,28 @@ export function readingEditor(article,send,onChange,compatible,typeset){
     old.replaceWith(box.firstElementChild)
     present(el,next,at,at,next.chars[at]?.marks??[])
   }
-  function format(marker){
+  function resume(caret=0,length=0){
+    if(!runs || composition || selection.wide())return false
+    if(context())return true
+    const hosts=article.querySelectorAll('[data-write][contenteditable=true]')
+    let fallback
+    for(const el of hosts){
+      const run=runs[+el.dataset.write]
+      if(!run || run.code)continue
+      if(!fallback)fallback=el
+      if(caret<run.start || caret>run.start+run.raw.length)continue
+      const position=n=>run.chars.length && Math.max(0,run.offsets.findLastIndex(offset=>offset<=n-run.start))
+      const end=caret+length
+      focusHost(el,position(caret),position(end<=run.start+run.raw.length?end:caret))
+      return true
+    }
+    if(fallback)focusHost(fallback,0)
+    else surface.end()
+    return !!active
+  }
+  function format(marker,caret,length){
+    if(selection.wide() && tags[marker])return selection.format(marker)
+    if(!active && !resume(caret,length))return false
     const ctx=context()
     if(!ctx || ctx.run.code || composition || !tags[marker])return false
     const {run,start,end,marks}=ctx
@@ -413,7 +785,7 @@ export function readingEditor(article,send,onChange,compatible,typeset){
       split(ctx,type==='insertLineBreak')
     }else if(type.startsWith('delete')){
       if(ctx.start===ctx.end){
-        if(ctx.start===0 && type==='deleteContentBackward')return joinPrevious(ctx.run)
+        if(ctx.start===0 && type==='deleteContentBackward')return backspaceAtStart(ctx)
         if(ctx.end===ctx.run.chars.length && type==='deleteContentForward' && !ctx.run.code)return joinNext()
         ctx.prior=ctx.start
         const text=plain(ctx.run.chars)
@@ -434,6 +806,11 @@ export function readingEditor(article,send,onChange,compatible,typeset){
     if(!ctx || composition)return
     const text=event.clipboardData?.getData('text/plain')
     if(text)replace(ctx,text,false)
+    else if(event.isTrusted && !ctx.run.code &&
+            [...(event.clipboardData?.items??[])].some(item=>item.type.startsWith('image/'))){
+      announce()
+      send('readInsert',{version,value:'pasteImage'})
+    }
   })
   article.addEventListener('input',event=>{
     if(!active || event.isComposing || composition)return
@@ -446,13 +823,18 @@ export function readingEditor(article,send,onChange,compatible,typeset){
 
   // Each fragment is an independent editing host. Let WebKit handle movement
   // within a line, and carry the caret across the boundary at a visual edge.
+  function neighbor(host,forward){
+    const walk=document.createTreeWalker(article,NodeFilter.SHOW_ELEMENT,{
+      acceptNode:el=>el.matches('[data-write][contenteditable=true]')?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_SKIP
+    })
+    walk.currentNode=host
+    return forward?walk.nextNode():walk.previousNode()
+  }
   function navigate(event,ctx){
     const {start,end,run}=ctx
-    if(start!==end || run.code || run.table || event.shiftKey || event.metaKey || event.altKey || event.ctrlKey)return
+    if(start!==end || event.shiftKey || event.metaKey || event.altKey || event.ctrlKey)return
     const forward=event.key==='ArrowRight'||event.key==='ArrowDown'
     const vertical=event.key==='ArrowUp'||event.key==='ArrowDown'
-    const block=active.parentElement
-    if(!block.matches('p,h1,h2,h3,h4,h5,h6'))return
     const caret=getSelection().getRangeAt(0).getBoundingClientRect()
     const rect=active.getBoundingClientRect()
     if(vertical && caret.height){
@@ -460,15 +842,18 @@ export function readingEditor(article,send,onChange,compatible,typeset){
       const extra=forward?rect.bottom-caret.bottom:caret.top-rect.top
       if(extra>lineHeight*.75)return
     }else if(start!==(forward?run.chars.length:0))return
-    const sibling=forward?'nextElementSibling':'previousElementSibling'
-    let target=active[sibling]
-    if(target?.matches('br'))target=target[sibling]
-    if(target && (!target.isContentEditable || !target.matches('[data-write]')))return
-    if(!target){
-      const other=block[sibling]
-      if(!other?.matches('p,h1,h2,h3,h4,h5,h6'))return
-      const hosts=other.querySelectorAll(':scope > [data-write][contenteditable]')
-      target=forward?hosts[0]:hosts[hosts.length-1]
+    let target=neighbor(active,forward)
+    if(vertical && run.table){
+      const cell=active.closest('th,td'),table=cell.closest('table')
+      const row=table.rows[cell.parentElement.rowIndex+(forward?1:-1)]
+      if(row)target=row.cells[cell.cellIndex]?.querySelector('[data-write][contenteditable]')
+      else while(target && table.contains(target))target=neighbor(target,forward)
+    }else if(vertical && caret.height){
+      while(target && target.parentElement===active.parentElement){
+        const r=target.getBoundingClientRect()
+        if(forward?r.top>=caret.bottom:r.bottom<=caret.top)break
+        target=neighbor(target,forward)
+      }
     }
     if(!target)return
     event.preventDefault()
@@ -494,7 +879,7 @@ export function readingEditor(article,send,onChange,compatible,typeset){
   let column=null
   article.addEventListener('pointerdown',()=>{column=null})
   article.addEventListener('keydown',e=>{
-    if(!active || composition || e.isComposing)return
+    if(e.defaultPrevented || !active || composition || e.isComposing)return
     if(e.keyCode===229)return
     if(tools.key(e)){e.preventDefault();return}
     if(!['ArrowUp','ArrowDown'].includes(e.key))column=null
@@ -509,6 +894,17 @@ export function readingEditor(article,send,onChange,compatible,typeset){
         e.preventDefault()
         const result=indentCode(ctx,e.shiftKey)
         apply(ctx.run,letters(result.text),result.start,result.end,ctx.start,false,[])
+      }else if(ctx?.run.table){
+        e.preventDefault()
+        tableTab(e.shiftKey)
+      }else if(ctx){
+        e.preventDefault()
+        const {run,start,end}=ctx
+        if(run.pending || !run.raw && !run.prefix && !e.shiftKey){
+          if(!e.shiftKey)replace(ctx,'　　',false)
+          return
+        }
+        indentBlock(run.start+run.offsets[start],run.start+run.offsets[end],e.shiftKey)
       }
       return
     }
@@ -522,15 +918,18 @@ export function readingEditor(article,send,onChange,compatible,typeset){
     }
     if(e.key==='Backspace'){
       const ctx=context()
-      if(ctx && ctx.start===0 && ctx.end===0 && ctx.run.join){
+      if(ctx && ctx.start===0 && ctx.end===0 && backspaceAtStart(ctx)){
         e.preventDefault()
-        joinPrevious(ctx.run)
         return
       }
     }
     if(e.key==='Enter'){
       const ctx=context()
-      if(ctx){e.preventDefault();split(ctx,e.shiftKey)}
+      if(ctx){
+        e.preventDefault()
+        if((e.metaKey || e.ctrlKey) && (ctx.run.code || ctx.run.table))insertBeside(active)
+        else split(ctx,e.shiftKey)
+      }
       return
     }
     if(e.key==='Escape'){e.preventDefault();active.blur();return}
@@ -540,7 +939,7 @@ export function readingEditor(article,send,onChange,compatible,typeset){
       if(key==='z'){e.preventDefault();send('readHistory',{version,redo:e.shiftKey})}
     }
   })
-  function mount(next,rev,caret,source,live=false,length=0){
+  function mount(next,rev,caret,source,live=false,length=0,focusEmpty=true){
     column=null
     tools.reset()
     selection.reset()
@@ -548,14 +947,9 @@ export function readingEditor(article,send,onChange,compatible,typeset){
     cursor.hide()
     if(!live){sequence=0;dirty=false}
     runs=next;version=rev;active=null;composition=null;sticky=null;styleKey=''
-    if(!runs)return
-    if(!article.childNodes.length){
-      const p=document.createElement('p'),span=document.createElement('span')
-      span.dataset.write='0'
-      span.append(document.createElement('br'))
-      p.append(span);article.append(p)
-      runs.push({start:0,raw:'',text:'',chars:[],offsets:[0],line:0,prefix:''})
-    }
+    if(!runs){surface.mount(source,false);return}
+    if(!article.childNodes.length && /^[\t \n]*$/.test(source))emptyParagraph(0,0)
+    const startWriting=focusEmpty && caret==null && !live
     let previous
     for(const el of article.querySelectorAll('[data-write]')){
       const run=runs[+el.dataset.write]
@@ -564,6 +958,11 @@ export function readingEditor(article,send,onChange,compatible,typeset){
         for(const br of el.querySelectorAll('br'))br.replaceWith('\n')
         el.normalize()
         cellEnd(el)
+        if(!run.text){
+          const br=document.createElement('br')
+          br.dataset.cellBlank=''
+          el.append(br)
+        }
         el.setAttribute('aria-multiline','true')
       }
       if(el.textContent!==run.text)continue
@@ -579,7 +978,8 @@ export function readingEditor(article,send,onChange,compatible,typeset){
            (sibling===previous || (sibling?.matches('br') && sibling.previousElementSibling===previous)) &&
            /^[ \t\\]*\n(?:[ \t]*>)*[ \t]*$/.test(gap)){
           run.join={separator:gap,soft:true}
-        }else if(/^\n(?:[ \t]*>)*[ \t]*\n(?:[ \t]*>)*[ \t]*$/.test(gap) &&
+        }else if((/^\n(?:[ \t]*>)*[ \t]*\n(?:[ \t]*>)*[ \t]*$/.test(gap) ||
+                 gap==='\n' && previous.parentElement.matches('h1,h2,h3,h4,h5,h6')) &&
                  el.parentElement.matches('p') && previous.parentElement.matches('p,h1,h2,h3,h4,h5,h6') &&
                  el.parentElement.previousElementSibling===previous.parentElement){
           run.join={separator:gap}
@@ -597,6 +997,10 @@ export function readingEditor(article,send,onChange,compatible,typeset){
         caret=null
       }
     }
+    surface.mount(source,startWriting)
+    // A table's final pipe or a rendered object may be the end of a paste,
+    // yet have no text position of its own. Keep the next keystroke in view.
+    if(!active && caret!=null && caret>=source.length-(source.endsWith('\n')?1:0))surface.end()
   }
-  return {mount,format,selectAll:selection.selectAll,blur(){active?.blur()}}
+  return {mount,format,resume,replaceHits,selectAll:selection.selectAll,blur(){selection.reset();active?.blur()}}
 }

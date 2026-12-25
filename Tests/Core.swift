@@ -91,6 +91,11 @@ struct CoreTest {
             MarkdownEdit.apply(action,text:text,selection:.init(location:0,length:text.utf16.count)).applying(text)
         }
         try check(changed("行一\n行二",.ordered)=="1. 行一\n2. 行二","多行有序列表")
+        let prose = "行一\n\n行二\n\n行三"
+        let whole = NSRange(location:0,length:prose.utf16.count)
+        let numbered = MarkdownEdit.apply(.ordered,text:prose,selection:whole,reading:true).applying(prose)
+        try check(numbered=="1. 行一\n\n2. 行二\n\n3. 行三","跨段有序列表跳过段落间隔")
+        try check(MarkdownEdit.apply(.ordered,text:numbered,selection:NSRange(location:0,length:numbered.utf16.count),reading:true).applying(numbered)==prose,"跨段取消有序列表保留原间隔")
         try check(changed("1. 行一\n2. 行二",.ordered)=="行一\n行二","取消有序列表")
         try check(changed("- [x] 甲\n- [ ] 乙",.task)=="甲\n乙","已完成与未完成任务一起取消格式")
         try check(changed("- [x] 甲",.list)=="- 甲","任务改为无序列表")

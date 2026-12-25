@@ -52,6 +52,7 @@ struct Reader: NSViewRepresentable {
     private var work: DispatchWorkItem?
     private var prefs = Preferences()
     private var compact = false
+    private var enteringReader = true
     private var scheme = ColorScheme.light
     private var didRequest = false
     private var awaitingImages = false
@@ -199,6 +200,7 @@ struct Reader: NSViewRepresentable {
             return
         }
         let changedText = didRequest && lastRevision != doc.revision
+        if self.compact && !compact { enteringReader = true }
         self.compact = compact
         self.scheme = scheme
         web?.underPageBackgroundColor = Brand.rgb(preferences.colors(scheme)["bg"]!)
@@ -219,6 +221,20 @@ struct Reader: NSViewRepresentable {
         invoke("window.paperAPI.selectAll()")
         return true
     }
+    // Focusing the DOM alone is insufficient on macOS. After a tab or view
+    // switch the old NSTextView or the window can still own keyboard input.
+    private var canFocusPaper: Bool {
+        guard app.active === doc, doc.reader === self, doc.mode == .read, !compact,
+              !doc.findShown, app.modal == nil, let window = web?.window,
+              window.attachedSheet == nil else { return false }
+        return (window.firstResponder as? NSTextView)?.isFieldEditor != true
+    }
+    func focusPaper() {
+        guard canFocusPaper, let web, let window = web.window else { return }
+        if let view = window.firstResponder as? NSView,
+           view === web || view.isDescendant(of:web) { return }
+        window.makeFirstResponder(web)
+    }
     func reflectBuffer() {
         guard ready, doc.mode == .read, doc.reader === self, app.active === doc else {return}
         work?.cancel()
@@ -231,17 +247,23 @@ struct Reader: NSViewRepresentable {
         editSequence = 0
         lastRevision = doc.revision
         renderedDocRevision = doc.revision
-        let caret: Any = (doc.reader === self && doc.readingStyles != nil) ? doc.selection.location as Any : NSNull()
-        if doc.reader === self { doc.readingStyles = nil }
+        let writing = doc.reader === self && doc.readingStyles != nil && doc.mode == .read
+        let caret: Any = writing ? doc.selection.location as Any : NSNull()
+        var settings = options
+        let openingBlank = enteringReader && canFocusPaper && doc.text.utf8.allSatisfy { $0 == 32 || $0 == 9 || $0 == 10 }
+        enteringReader = false
+        settings["focusEmpty"] = openingBlank
+        if openingBlank { focusPaper() }
+        if doc.reader === self { doc.readingStyles = nil; doc.readingGap = "" }
         awaitingImages = false
         doc.renderFailed = false
         watchLayout()
-        invoke("window.paperAPI.load(value, settings, pos, rev, caret, length)",["caret":caret,"length":doc.selection.length,"value":doc.text,"settings":options,"pos":doc.position.json,"rev":revision]) { [weak self] status in
+        invoke("window.paperAPI.load(value, settings, pos, rev, caret, length)",["caret":caret,"length":doc.selection.length,"value":doc.text,"settings":settings,"pos":doc.position.json,"rev":revision]) { [weak self] status in
             guard let self, self.revision == token else { return }
             if case .failure(let error) = status {
                 self.failLayout()
                 NSLog("Typesetting failed: %@",error.localizedDescription)
-            }
+            } else if openingBlank { self.focusPaper() }
         }
     }
     func scroll(to pos: ReadingPosition) {
@@ -265,6 +287,35 @@ struct Reader: NSViewRepresentable {
     }
     func clearFind() {
         if ready { invoke("window.paperAPI.clearSearch()") }
+        guard doc.mode == .read, app.active === doc, doc.reader === self else {return}
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let web = self.web, let window = web.window,
+                  !self.doc.findShown, self.doc.mode == .read, self.app.active === self.doc,
+                  self.doc.reader === self, self.app.modal == nil, window.attachedSheet == nil else {return}
+            window.makeFirstResponder(web)
+            self.invoke("return window.paperAPI.resume(caret, length)",
+                        ["caret":self.doc.selection.location,"length":self.doc.selection.length])
+        }
+    }
+    func replace(all:Bool) {
+        guard ready, doc.findShown, !doc.query.isEmpty, doc.mode == .read, doc.reader === self,
+              app.active === doc, doc.revision == renderedDocRevision else {return}
+        let query = doc.query, token = revision
+        invoke("return window.paperAPI.replaceFound(q, exact, text, all)",
+               ["q":query,"exact":doc.matchCase,"text":doc.replacement,"all":all]) { [weak self] result in
+            guard let self, self.doc.query == query, self.revision == token, self.app.active === self.doc else {return}
+            guard case .success(let value) = result, let info = value as? [String:Any],
+                  let count = info["count"] as? Int, let skipped = info["skipped"] as? Int else {
+                self.app.notify("未能完成替换，请检查文稿")
+                return
+            }
+            self.doc.resultText = info["status"] as? String ?? ""
+            if info["capped"] as? Bool == true {
+                self.app.notify("本次处理了前 5000 处匹配，已替换 \(count) 处")
+            } else if skipped > 0 {
+                self.app.notify("已替换 \(count) 处，跳过 \(skipped) 处无法保留格式的内容")
+            } else if all {self.app.notify("已替换 \(count) 处")}
+        }
     }
     // The web view applies the same splice optimistically. Accept each edit
     // exactly once, and never re-render its echo under an active input method.
@@ -285,7 +336,26 @@ struct Reader: NSViewRepresentable {
         let edit = TextEdit(range:range,value:value,selection:NSRange(location:caret,length:0))
         let result = edit.applying(doc.text)
         guard valid(caret,in:result as NSString) else {return false}
-        app.recordEdit(doc,edit:edit,prior:NSRange(location:prior,length:0),typing:data["typing"] as? Bool == true)
+        let previous = NSRange(location:prior,length:0)
+        // Typing a trigger and applying its style have separate undo stops.
+        // Only publish the final buffer. Neither autosave nor the active IME
+        // should ever see the intermediate, literal version during conversion.
+        if let literal = data["literal"] as? [String:Any],
+           let base = literal["location"] as? Int, let count = literal["length"] as? Int,
+           let raw = literal["value"] as? String, let at = literal["caret"] as? Int,
+           base >= 0, base <= start, count >= NSMaxRange(range)-base, count <= text.length-base,
+           valid(base,in:text), valid(base+count,in:text), !raw.utf8.contains(0), !raw.utf8.contains(13),
+           at >= base, valid(at-base,in:raw as NSString) {
+            let typed = TextEdit(range:NSRange(location:base,length:count),value:raw,
+                                 selection:NSRange(location:at,length:0))
+            let finalRange = NSRange(location:base,length:count-range.length+value.utf16.count)
+            let converted = TextEdit(range:NSRange(location:base,length:raw.utf16.count),
+                                     value:(result as NSString).substring(with:finalRange),selection:edit.selection)
+            app.recordLiteralInput(doc,edit:typed,prior:previous)
+            app.recordEdit(doc,edit:converted,prior:typed.selection,typing:false,original:typed.applying(doc.text))
+        } else {
+            app.recordEdit(doc,edit:edit,prior:previous,typing:data["typing"] as? Bool == true)
+        }
         doc.selection = edit.selection
         app.textChanged(doc,result)
         editSequence = seq
@@ -300,7 +370,7 @@ struct Reader: NSViewRepresentable {
            (app.active !== doc || doc.reader !== self) {return}
         let token = data["version"] as? Int
         if let token, token != revision { return }
-        if ["writing","readToolbar","readEdit","readFinish","readHistory","readUnsupported"].contains(type) {
+        if ["writing","readToolbar","readEdit","readFinish","readHistory","readUnsupported","readInsert"].contains(type) {
             guard token == revision, app.active === doc, doc.reader === self,
                   doc.mode == .read, !compact else {return}
             switch type {
@@ -311,6 +381,7 @@ struct Reader: NSViewRepresentable {
                    caret >= 0, length >= 0, caret <= doc.text.utf16.count,
                    length <= doc.text.utf16.count-caret, renderedDocRevision == doc.revision {
                     doc.selection = NSRange(location:caret,length:length)
+                    doc.readingGap = (data["gap"] as? String) ?? ""
                 }
             case "readToolbar":
                 var anchor: CGRect?
@@ -322,6 +393,17 @@ struct Reader: NSViewRepresentable {
                 if anchor != doc.readingAnchor { doc.readingAnchor = anchor }
             case "readUnsupported":
                 app.notify("此处的格式无法保留，已取消本次修改。可按 ⌘1 编辑源码")
+            case "readInsert":
+                guard doc.revision == renderedDocRevision, doc.readingStyles != nil,
+                      app.modal == nil, !doc.findShown else {return}
+                switch data["value"] as? String {
+                case "image": app.pickImage(doc)
+                case "link":
+                    app.newLinkText = ""
+                    app.modal = .link
+                case "pasteImage": app.pasteImage(to:doc)
+                default: break
+                }
             case "readEdit":
                 if !acceptEdit(data) {
                     work?.cancel()

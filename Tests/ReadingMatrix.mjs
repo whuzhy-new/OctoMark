@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
+import {reorder} from '../Renderer/ReadingBlocks.js'
 import {edit as sourceIndent} from '../Renderer/SourceIndent.js'
-import {render,compatible} from '../Renderer/Markdown.js'
+import {blockTokens,render,compatible} from '../Renderer/Markdown.js'
 import {plain,tags,toggled,encode,inserted,serialize} from '../Renderer/ReadingModel.js'
 
 const sources=['**A**','**A**乙','甲**A**','甲**A**乙','__A__','***A***','**甲****乙**','**A** **B**','**A**，**B**','*A*','**A**B**C**','**A** *B*','==A==','~~A~~','**A*B*C**']
@@ -50,6 +51,45 @@ for(const source of combinations){
 assert.equal(accepted,294)
 assert.equal(declined,18)
 console.log('混合样式检查通过，其中 '+accepted+' 种正常应用，'+declined+' 种受保护')
+
+// Compare both directions at the same visual gap. List ordinals and
+// indentation may change, but every piece of content must survive once.
+const blocks=[
+  '# TITLE','PARA','- A\n- B','8. NUM\n9. ORDER','- [ ] BOX\n- [x] DONE','> QUOTE',
+  '- PARENT\n  - CHILD\n  - KID\n- END','~~~js\nCODE\n~~~','| KEY | VAL |\n|---|---|\n| ONE | TWO |',
+  '![IMG](pic.png)','$$MATH$$','---'
+]
+const words=s=>s.match(/[A-Z]+|【.】/g).sort()
+let moves=0
+for(const block of blocks)for(const prefix of ['- ','1. ','- [x] ']){
+  const list=prefix+'【甲】\n'+prefix+'【乙】'
+  for(const [source,origin] of [[list+'\n\n'+block,3],[block+'\n\n'+list,0]]){
+    const target=source.split('\n').findIndex(row=>row.endsWith('【甲】'))
+    const {text}=reorder(source,origin,target,target+1)
+    assert.deepEqual(words(text),words(source))
+    const pos=text.indexOf(block.match(/[A-Z]+/)?.[0]??'---')
+    assert.ok(text.indexOf('【甲】')<pos && pos<text.indexOf('【乙】'),source+' → '+text)
+    moves++
+  }
+}
+const topItems=s=>blockTokens(s).filter(t=>t.type==='list_item_open' && t.level===1).map(t=>t.map[0])
+for(const source of [
+  '- 甲\n- 乙\n- 丙\n- 丁\n- 戊','1. 甲\n2. 乙\n3. 丙\n4. 丁\n5. 戊','- 甲\n- 乙\n  - 子级项\n- 丙\n- 丁\n- 戊'
+]){
+  const items=topItems(source)
+  for(let i=0;i<items.length;i++)for(let j=0;j<=items.length;j++){
+    if(j===i || j===i+1)continue
+    const {text}=reorder(source,items[i],items[j-1],items[j])
+    const expected=source.match(/[甲乙丙丁戊]/g)
+    const [moved]=expected.splice(i,1)
+    expected.splice(j>i?j-1:j,0,moved)
+    assert.deepEqual(text.match(/[甲乙丙丁戊]/g),expected)
+    assert.equal(topItems(text).length,items.length)
+    if(source.includes('子'))assert.ok(text.includes('乙\n  - 子级项'))
+    moves++
+  }
+}
+console.log(moves+' 种列表插入与重排组合通过')
 
 // Check the exact UTF-16 delta the native text view applies to its selection.
 for(const [source,selected,expected] of [

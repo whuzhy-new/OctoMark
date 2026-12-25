@@ -1,4 +1,5 @@
 import MarkdownIt from 'markdown-it'
+import {emptyChildren} from './Indent.js'
 import {plain,tags} from './ReadingModel.js'
 import {mapReading} from './ReadingMap.js'
 import {restoreSpaces,renderSpace} from './ReadingSpaces.js'
@@ -32,7 +33,7 @@ import csharp from 'highlight.js/lib/languages/csharp'
 for(const [lang,grammar] of Object.entries({javascript:js,typescript:ts,swift,python,go,java,cpp,c,rust,kotlin,bash,css,xml,json,yaml,sql,markdown,diff,ruby,php,csharp})) hljs.registerLanguage(lang,grammar)
 hljs.registerAliases(['shell','zsh'],{languageName:'bash'})
 
-const md = new MarkdownIt({html:false,linkify:true,breaks:false,typographer:false}).use(footnote).use(mark)
+const md = new MarkdownIt({html:false,linkify:true,breaks:false,typographer:false}).use(footnote).use(mark).use(emptyChildren)
 const esc = md.utils.escapeHtml
 const types = {NOTE:'备注',TIP:'提示',IMPORTANT:'重要',WARNING:'注意',CAUTION:'警告'}
 const math = (s,displayMode=false)=>{
@@ -253,4 +254,13 @@ export function render(value,env){
   md.set({breaks:env.breaks})
   // The Markdown parser treats document HTML as literal text. Only our own renderers produce markup.
   return md.render(value,env)
+}
+
+// Re-read block boundaries at drag time. Live typing can change the number
+// of lines since the last render. Inline parsing and rendering aren't needed.
+export function blockTokens(source){
+  const state=new md.core.State(source,md,{})
+  md.block.parse(source,md,state.env,state.tokens)
+  restoreSpaces(state)
+  return state.tokens
 }

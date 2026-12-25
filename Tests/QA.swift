@@ -34,6 +34,7 @@ import WebKit
                 print("READER",state ?? "nil")
                 guard let heading = (state as? [Any])?.first as? String,heading.contains("OctoMark") else {throw FileFailure("首次打开错误")}
                 app.newDocument(name:"独立走查样本")
+                app.setMode(.edit)
                 try await Task.sleep(nanoseconds:500_000_000)
                 guard let d = app.active,let editor = d.editor else {throw FileFailure("编辑器未启动")}
                 editor.apply(.literal("# 测试\n\n只在独立空间验证。",range:.init(location:0,length:0)))

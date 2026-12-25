@@ -49,6 +49,12 @@ final class Integration {
         check(title?.contains("OctoMark") == true,"首次载入标题")
         let pixels = try await evaluate(d,"document.images[0].naturalWidth") as? Int
         check((pixels ?? 0)>900,"文稿目录相对图片")
+        if ProcessInfo.processInfo.arguments.contains("--writing") {
+            try await visualWriting()
+            if !failures.isEmpty {throw FileFailure(failures.joined(separator:" | "))}
+            print("WRITING PASS")
+            return
+        }
         try await renderingStyles(d)
         if !ProcessInfo.processInfo.arguments.contains("--no-pdf") { try await export(d) }
         try await copyRichText(d)
@@ -57,9 +63,12 @@ final class Integration {
         try await files(d)
         try await longDocument()
         try await edgeCases()
+        try await visualWriting()
         try await readingEdits()
         try await sharedFormatting()
         try await readingBreaks()
+        try await listBackspace()
+        try await tabIndent()
         try await preservedParagraphs()
         try await groupedTabs()
         try await readingSelection()
@@ -180,6 +189,7 @@ final class Integration {
     }
     func editor() async throws {
         app.newDocument(name:"编辑验证")
+        app.setMode(.edit)
         await settle(0.55)
         guard let d = app.active, let b = d.editor else { throw FileFailure("新建编辑器失败") }
         let initial = "第一行\n\n折页🐙\n\n- [ ] 任务"
@@ -307,12 +317,15 @@ final class Integration {
         app.beginFind(replace:true)
         first.query = "甲"
         await settle(0.55)
-        first.editor?.replace(all:false)
+        app.replaceFound(all:false)
         await settle()
-        check(first.text=="乙丙" && first.mode == .edit,"从阅读查找展开替换后第一次操作有效")
+        check(first.text=="乙丙" && first.mode == .read && first.editor == nil,"从阅读查找展开替换后第一次操作有效且保留阅读模式")
         app.dismissFocus()
         await settle()
-        check(!first.findShown && first.editor?.view.window?.firstResponder === first.editor?.view,"关闭查找归还原生编辑焦点")
+        let focused = try await evaluate(first,"document.activeElement.isContentEditable") as? Bool
+        let responder = first.reader?.web?.window?.firstResponder as? NSView
+        let owned = first.reader?.web.map{web in responder === web || responder?.isDescendant(of:web) == true}
+        check(!first.findShown && owned == true && focused == true,"关闭查找归还阅读页正文焦点")
         app.textChanged(second,"乙草稿")
         let draft = app.library.draftURL(for:b)
         try app.fm.createDirectory(at:draft,withIntermediateDirectories:true)
@@ -458,6 +471,114 @@ final class Integration {
         try check(app.save(d) && (try String(contentsOf:url,encoding:.utf8))==d.text,"保存保留手写 Markdown 语法")
     }
 
+    func visualWriting() async throws {
+        let old = app.prefs.openMode
+        defer { app.prefs.openMode = old }
+        app.prefs.openMode = .read
+        app.newDocument(name:"阅读模式写作")
+        await settle(0.7)
+        guard let d = app.active, let web = d.reader?.web, let window = web.window else {
+            throw FileFailure("没有打开阅读模式")
+        }
+        let focused = try await evaluate(d,"document.activeElement.isContentEditable") as? Bool
+        let view = window.firstResponder as? NSView
+        check(d.mode == .read && d.editor == nil && focused == true && (view === web || view?.isDescendant(of:web) == true),
+              "新建空白页后原生键盘焦点和网页插入点都在正文")
+        check(!d.undo.canUndo && d.text.isEmpty && !d.dirty,"占位提示不写入正文或历史")
+        await Capture.window(window,name:"阅读空白页",root:folder,app:app)
+        func type(_ text:String) async throws {
+            let values = try JSONEncoder().encode(text.map{String($0)})
+            _ = try await evaluate(d,"""
+            (()=>{for (const data of \(String(decoding:values,as:UTF8.self))) {
+               document.activeElement.dispatchEvent(new InputEvent('beforeinput',{
+                 inputType:'insertText',data,bubbles:true,cancelable:true}))
+            }return true})()
+            """)
+            await settle(0.18)
+        }
+        try await type("- ")
+        check(d.text == "- " && d.undo.canUndo,"空文稿直接输入列表标记")
+        app.performHistory(redo:false)
+        await settle()
+        let literal = try await evaluate(d,"document.activeElement.textContent") as? String
+        check(d.text == "\\- " && literal == "- " && d.mode == .read,"撤销只恢复列表符号和空格，保留焦点")
+        app.performHistory(redo:false)
+        await settle()
+        let blankAgain = try await evaluate(d,"document.activeElement.isContentEditable && !document.querySelector('li')") as? Bool
+        check(d.text.isEmpty && blankAgain == true,"再次撤销回到可写空白页，不留下空列表")
+        app.performHistory(redo:true)
+        await settle()
+        check(d.text == "\\- ","首次重做只恢复字面输入")
+        app.performHistory(redo:true)
+        await settle()
+        try await type("复查中文输入")
+        check(d.text == "- 复查中文输入","重做自动转换后可以接着写")
+        try check(app.save(d) && (try String(contentsOf:d.url,encoding:.utf8)) == d.text,"阅读页输入与保存原文一致")
+        _ = try await evaluate(d,"window.paperAPI.endEdit()")
+        await settle()
+        app.format(.bold)
+        await settle()
+        try await type("正确")
+        check(d.mode == .read && d.text == "- 复查中文输入**正确**","正文失焦后原生粗体命令仍可在阅读页接着输入")
+        app.beginFind(replace:true)
+        d.query = "正确"
+        d.replacement = "完成"
+        await settle()
+        app.replaceFound(all:true)
+        await settle()
+        check(d.mode == .read && d.findShown && d.replaceShown && d.text == "- 复查中文输入**完成**",
+              "阅读模式查找替换保留现有粗体")
+        app.endFind()
+        d.undo.undo()
+        await settle()
+        check(d.text == "- 复查中文输入**正确**","原生一次撤销阅读替换")
+        guard app.pasteboard.name != .general,
+              let image = try app.fm.subpathsOfDirectory(atPath:app.library.files.path).first(where:{$0.hasSuffix(".png")}) else {
+            throw FileFailure("缺少隔离剪贴板或本地图片")
+        }
+        let picture = app.library.files.appendingPathComponent(image)
+        _ = try await evaluate(d,"window.paperAPI.endEdit()")
+        await settle()
+        let prior = d.text
+        DocumentDrop(d).accept([picture],in:app)
+        await settle(0.5)
+        let rendered = try await evaluate(d,"document.querySelector('img')?.naturalWidth") as? Int
+        check(d.text.hasPrefix(prior+"\n\n![") && (rendered ?? 0)>0 && d.mode == .read,"阅读页拖入图片可见，未选中正文时追加到文末")
+        d.undo.undo()
+        await settle()
+        check(d.text==prior,"阅读图片插入可撤销")
+        app.pasteboard.clearContents()
+        app.pasteboard.setData(try Data(contentsOf:picture),forType:.png)
+        app.pasteImage(to:d)
+        await settle(0.45)
+        check(d.text.contains("![图片](assets/") && d.mode == .read,"隔离剪贴板图片直接插入阅读页")
+        d.undo.undo()
+        await settle()
+        app.newDocument(name:"插入内容")
+        await settle(0.62)
+        if let blank = app.active {
+            _ = try await evaluate(blank,"document.activeElement.dispatchEvent(new InputEvent('beforeinput',{inputType:'insertText',data:'/',bubbles:true,cancelable:true}))")
+            await settle()
+            let open = try await evaluate(blank,"!!document.querySelector('.reading-tools:not([hidden])')") as? Bool
+            check(open == true,"空白页可直接调出快速插入")
+            await Capture.window(window,name:"阅读插入",root:folder,app:app)
+            _ = try await evaluate(blank,"""
+            (()=>{
+                document.activeElement.dispatchEvent(new InputEvent('beforeinput',{inputType:'insertText',data:'链接',bubbles:true,cancelable:true}))
+                document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))
+                return true
+            })()
+            """)
+            await settle()
+            check(app.modal == .link && app.newLinkText.isEmpty && blank.text == "/链接","斜杠链接命令打开原生面板，暂不改文稿")
+            app.modal = nil
+            await settle()
+            check(blank.text == "/链接" && blank.mode == .read,"取消插入保留原输入")
+            app.format(.link("示例","./test.md"))
+            await settle()
+            check(blank.text == "[示例](./test.md)" && blank.mode == .read,"确认链接只替换命令文字")
+        }
+    }
     func readingEdits() async throws {
         let url = folder.appendingPathComponent("阅读编辑.md")
         let original = "**A****B**\r\n\r\n[链接](./doc.md)\r\n"
@@ -581,6 +702,94 @@ final class Integration {
             check(rendered=="你好" && d.text=="你好" && d.selection.location==2,"\(kind)再退格一次即删除句号")
             d.undo.undo()
             await settle()
+        }
+        app.close(d)
+    }
+
+    func listBackspace() async throws {
+        let url=folder.appendingPathComponent("列表退格.md")
+        let original="- 上文。同样，后文"
+        let split="- 上文。\n- 同样，后文"
+        let plain="- 上文。\n\n同样，后文"
+        let plainAt=(plain as NSString).range(of:"同样").location
+        let splitAt=(split as NSString).range(of:"同样").location
+        try original.write(to:url,atomically:true,encoding:.utf8)
+        guard let d=app.open(url,mode:.read) else {throw FileFailure("列表退格样本未打开")}
+        await settle()
+        let cursor=try await evaluate(d,"""
+        (() => {
+          const t=document.querySelector('li [data-write]')
+          t.focus()
+          getSelection().collapse(t.firstChild,3)
+          for(const key of ['Enter','Backspace'])
+            document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))
+          return document.activeElement.matches('#paper > p > [data-write]') && getSelection().anchorOffset===0
+        })()
+        """) as? Bool
+        await settle()
+        check(cursor==true && d.text==plain && d.selection.location==plainAt,"列表项拆开后退格仅取消圆点，光标仍在首字前")
+        d.undo.undo()
+        await settle()
+        check(d.text==split && d.selection.location==splitAt,"一次撤销恢复第二个列表标记和光标")
+        d.undo.redo()
+        await settle()
+        check(d.text==plain && d.selection.location==plainAt,"重做后仍是独立段落")
+        d.undo.undo()
+        await settle()
+        app.setMode(.edit)
+        await settle(0.7)
+        guard let editor=d.editor else {throw FileFailure("源码列表样本未打开")}
+        editor.select(.init(location:splitAt,length:0))
+        editor.view.doCommand(by:#selector(NSResponder.deleteBackward(_:)))
+        await settle()
+        check(d.text==plain && editor.view.selectedRange().location==plainAt,"源码编辑时退格也只取消当前列表标记")
+        d.undo.undo()
+        await settle()
+        check(d.text==split && editor.view.selectedRange().location==splitAt,"撤销后源码标记和插入位置一致")
+        app.close(d)
+    }
+
+    func tabIndent() async throws {
+        let url=folder.appendingPathComponent("Tab 缩进.md")
+        let original="- 父\n- **乙丙**\n  - [x] 孙\n- 丁"
+        let nested="- 父\n  - **乙丙**\n    - [x] 孙\n- 丁"
+        let at=(original as NSString).range(of:"丙").location
+        try original.write(to:url,atomically:true,encoding:.utf8)
+        guard let d=app.open(url,mode:.read) else {throw FileFailure("未打开缩进样本")}
+        await settle()
+        let result=try await evaluate(d,"""
+        (() => {
+          const el=document.querySelector('li strong')
+          el.closest('[data-write]').focus()
+          getSelection().collapse(el.firstChild,1)
+          document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}))
+          return getSelection().anchorOffset===1 && !!document.activeElement.closest('li li') &&
+             !!document.querySelector('li li li.task.done')
+        })()
+        """) as? Bool
+        await settle()
+        check(result==true && d.text==nested && d.selection.location==at+2,"阅读 Tab 保留粗体光标并带上任务子项")
+        _ = try await evaluate(d,"document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',shiftKey:true,bubbles:true,cancelable:true}))")
+        await settle()
+        check(d.text==original && d.selection.location==at,"阅读 Shift+Tab 整组恢复")
+        d.undo.undo()
+        await settle()
+        check(d.text==nested && d.selection.location==at+2,"撤销一次恢复缩进和光标")
+        d.undo.redo()
+        await settle()
+        check(d.text==original && d.selection.location==at,"重做恢复整组反缩进")
+        for mode in [DisplayMode.edit,.split] {
+            app.setMode(mode)
+            await settle(0.65)
+            guard let editor=d.editor else {throw FileFailure("未打开源码缩进样本")}
+            let sel=NSRange(location:at-1,length:2)
+            editor.select(sel)
+            editor.view.doCommand(by:#selector(NSResponder.insertTab(_:)))
+            await settle(0.15)
+            check(d.text==nested && editor.view.selectedRange()==NSRange(location:at+1,length:2),"\(mode) Tab 保留选区、文字和子项")
+            editor.view.doCommand(by:#selector(NSResponder.insertBacktab(_:)))
+            await settle(0.15)
+            check(d.text==original && editor.view.selectedRange()==sel,"\(mode) Shift+Tab 保留选区并恢复层级")
         }
         app.close(d)
     }

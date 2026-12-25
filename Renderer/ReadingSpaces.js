@@ -2,6 +2,19 @@
 // in the gaps *between* blocks, never by rewriting code, math or source text.
 export function restoreSpaces(state){
   const {src,tokens}=state
+  // Markdown-it trims a final space. On undo the escaped shortcut and its
+  // trigger space must both be visible, including after a save and reopen.
+  if(state.env.segments && src.includes('\\')){
+    const lines=src.split('\n')
+    for(const token of tokens){
+      if(token.type!=='inline' || !token.map || !token.content.includes('\\'))continue
+      const last=token.content.split('\n').at(-1)
+      const row=lines[token.map[1]-1]
+      if(!last || !row)continue
+      const spaces=row.match(/[ \t]+$/)?.[0]
+      if(spaces && row.endsWith(last+spaces) && /\\[.#>+*)\]\-]$/.test(last))token.content+=spaces
+    }
+  }
   if(state.inlineMode || !src || !/(?:\n[ \t>]*\n|  \n|^\s*(?:#{1,6}|[-*+>]|\d+[.)])\s*$)/m.test(src))return
   const rows=src.split('\n'),additions=new Map()
   const starts=[0]
@@ -49,6 +62,24 @@ export function restoreSpaces(state){
       stack.pop()
     }else if(t.type==='paragraph_close' && t.level===parent.level){
       parent.close=i
+    }
+    // Markdown-it groups siblings across empty paragraphs. Reopen the
+    // list around a recovered gap so a removed empty item keeps its caret.
+    if(t.type==='list_item_open' && tokens[i-1]?.type==='list_item_close' &&
+       t.level===parent.level+1 && ['ol','ul'].includes(parent.prev?.tag)){
+      const list=parent.prev, line=t.map[0]
+      gap(parent,{type:list.type,map:[list.map[0],line]},t,i)
+      const spaces=additions.get(i)
+      if(spaces?.length){
+        const close=new state.Token(list.type.replace('_open','_close'),list.tag,-1)
+        const open=new state.Token(list.type,list.tag,1)
+        close.block=open.block=true
+        close.level=open.level=list.level
+        open.map=[line,list.map[1]]
+        if(list.tag==='ol' && Number(t.info)!==1)open.attrSet('start',String(Number(t.info)))
+        spaces.unshift(close)
+        spaces.push(open)
+      }
     }
     if(t.type==='heading_open' && !tokens[i+1]?.content || t.type==='list_item_open' && tokens[i+1]?.type==='list_item_close'){
       const line=t.map[0],prefix=rows[line]

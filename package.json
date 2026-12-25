@@ -6,7 +6,7 @@
   "description": "Offline document typesetting engine for OctoMark on macOS",
   "scripts": {
     "build": "node Tools/render-bundle.mjs",
-    "test": "node Tests/Renderer.mjs && node Tests/Styles.mjs && node Tests/ReadingMatrix.mjs && node Tests/Reading.mjs"
+    "test": "node Tests/Renderer.mjs && node Tests/Styles.mjs && node Tests/ReadingMatrix.mjs && node Tests/Reading.mjs && node Tests/ReadingFlow.mjs"
   },
   "dependencies": {
     "beautiful-mermaid": "^1.1.3",

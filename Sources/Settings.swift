@@ -134,7 +134,7 @@ struct SettingsPanel:View {
             HStack {
                 Text("默认模式")
                 Spacer()
-                Picker("打开文稿时",selection:$app.prefs.openMode) {
+                Picker("新建或打开文稿时",selection:$app.prefs.openMode) {
                     ForEach(DisplayMode.allCases){Text($0.title).tag($0)}
                 }.labelsHidden().fixedSize()
             }.frame(height:39)
