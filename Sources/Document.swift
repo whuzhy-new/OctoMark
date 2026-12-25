@@ -262,13 +262,36 @@ struct DocumentIndex {
         return outline.filter { !$0.parents.contains(where:folded.contains) }
     }
     func section(_ id:String,in text:String) -> String? {
-        guard let i=outline.firstIndex(where:{$0.id==id}) else {return nil}
-        let start=outline[i].heading
-        let next=headings.dropFirst(i+1).first(where:{$0.level<=start.level})
-        let from=offset(at:start.line)
-        let to=next.map{offset(at:$0.line)} ?? text.utf16.count
-        guard to>=from,to<=text.utf16.count else {return nil}
-        return (text as NSString).substring(with:NSRange(location:from,length:to-from))
+        sections([id],in:text)
+    }
+    func sections(_ ids:Set<String>,in text:String) -> String? {
+        guard !ids.isEmpty else {return nil}
+        let source=text as NSString
+        var ranges=[NSRange](),found=0
+        for (i,entry) in outline.enumerated() where ids.contains(entry.id) {
+            found += 1
+            // A parent section already contains its entire subtree.
+            guard !entry.parents.contains(where:ids.contains) else {continue}
+            let from=offset(at:entry.heading.line)
+            let next=headings.dropFirst(i+1).first(where:{$0.level<=entry.heading.level})
+            let to=next.map{offset(at:$0.line)} ?? source.length
+            guard to>=from,to<=source.length else {return nil}
+            let range=NSRange(location:from,length:to-from)
+            if let last=ranges.last,NSMaxRange(last)==from {
+                ranges[ranges.count-1]=NSUnionRange(last,range)
+            } else {ranges.append(range)}
+        }
+        guard found==ids.count else {return nil}
+        return ranges.map{source.substring(with:$0)}.joined(separator:"\n")
+    }
+    func taskSource(_ lines:Set<Int>,in text:String) -> String? {
+        let source=text as NSString
+        let selected=tasks.filter{lines.contains($0.line)}
+        guard !selected.isEmpty,selected.count==lines.count else {return nil}
+        return selected.map { task in
+            let range=source.lineRange(for:NSRange(location:offset(at:task.line),length:0))
+            return source.substring(with:range).trimmingCharacters(in:.newlines)
+        }.joined(separator:"\n")
     }
     var words = 0
     var chars = 0

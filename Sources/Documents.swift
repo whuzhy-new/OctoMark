@@ -47,6 +47,7 @@ extension Workspace {
 
     func activate(_ doc: Manuscript, history: Bool = true, remember: Bool = true) {
         if let from = active, from !== doc {
+            if let notice = toast, !notice.error, notice.action == nil {toast = nil}
             from.readingStyles = nil
             capture(from)
             flush(from)

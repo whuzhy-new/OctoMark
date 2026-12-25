@@ -206,8 +206,52 @@ struct HistoryPanel:View {
     @ObservedObject var app:Workspace
     @ObservedObject var doc:Manuscript
     @State var items:[Version] = []
-    @State var selected:String?
-    @State var text:String?
+    @StateObject private var choice=ListChoice<String>(clearOnBlur:false)
+    private var selected:Set<String> {
+        choice.value.engaged ? choice.value.members : Set(items.prefix(1).map(\.id))
+    }
+    @State private var loaded:(id:String,text:String)?
+    private var text:String? {
+        guard selected.count==1,let loaded,selected.contains(loaded.id) else {return nil}
+        return loaded.text
+    }
+    private var versions:some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing:2) {
+                    ForEach(items) { item in
+                        let picked=selected.contains(item.id)
+                        Button {
+                            choice.click(item.id,current:items.first?.id)
+                        } label: {
+                            HStack(spacing:4) {
+                                VStack(alignment:.leading,spacing:3) {
+                                    Text(item.date.formatted(.dateTime.year().month().day())).fontWeight(.medium)
+                                    Text(item.date.formatted(.dateTime.hour().minute().second())).font(.caption).monospacedDigit()
+                                }
+                                Spacer(minLength:0)
+                                if picked && selected.count>1 {Image(systemName:"checkmark.circle.fill").font(.caption)}
+                            }.padding(8).foregroundStyle(picked ? Brand.accent:Color.primary)
+                                .background(picked ? Brand.accent.opacity(0.115):.clear,in:.rect(cornerRadius:Brand.radius))
+                                .contentShape(Rectangle()).motion(Motion.tab,value:picked)
+                        }.buttonStyle(.plain).id(item.id)
+                            .listRowID("history."+item.url.lastPathComponent)
+                            .accessibilityAddTraits(picked ? .isSelected:[])
+                    }
+                }.padding(6)
+            }.listKeys(choice,order:items.map(\.id)) { action,_ in
+                switch action {
+                case .open,.space:
+                    if let id=choice.target {choice.click(id,flags:[])}
+                case .copy:
+                    if let text {app.copy(text)}
+                    else {return false}
+                default: return false
+                }
+                return true
+            }.onChange(of:choice.value.lead) { _,id in if let id {proxy.scrollTo(id)} }
+        }.frame(minWidth:150,idealWidth:168,maxWidth:215)
+    }
     var body:some View {
         VStack(spacing:15) {
             SheetTitle("版本历史")
@@ -217,16 +261,19 @@ struct HistoryPanel:View {
                 } description:{Text("文件内容写回磁盘时，OctoMark 会保留修改前的版本。")}
             } else {
                 HSplitView {
-                    List(items,selection:$selected) { item in
-                        VStack(alignment:.leading,spacing:3) {
-                            Text(item.date.formatted(.dateTime.year().month().day())).fontWeight(.medium)
-                            Text(item.date.formatted(.dateTime.hour().minute().second())).font(.caption).monospacedDigit()
-                        }.padding(.vertical,4).tag(item.id)
-                    }.frame(minWidth:138,idealWidth:156,maxWidth:215)
+                    versions
                     PageSwap(key:selected) {
                         ScrollView {
-                            Text(text ?? "无法读取所选版本。").textSelection(.enabled).lineSpacing(5).padding(14)
-                                .frame(maxWidth:.infinity,alignment:.leading)
+                            if selected.count>1 {
+                                LazyVStack(alignment:.leading,spacing:16) {
+                                    ForEach(items.filter{selected.contains($0.id)}) { item in
+                                        VersionExcerpt(item:item)
+                                    }
+                                }.padding(14)
+                            } else if selected.count==1 {
+                                Text(text ?? "无法读取所选版本。").textSelection(.enabled).lineSpacing(5).padding(14)
+                                    .frame(maxWidth:.infinity,alignment:.leading)
+                            }
                         }
                     }.frame(minWidth:300).background(.background)
                 }.clipShape(RoundedRectangle(cornerRadius:Brand.radius))
@@ -236,11 +283,39 @@ struct HistoryPanel:View {
                     Button("恢复此版本"){
                         if let text { app.modal = nil;app.restore(doc,text:text) }
                     }.buttonStyle(.borderedProminent).disabled(text == nil || text == doc.text)
+                        .listRowID("history.restore")
                 }
             }
         }.padding(Brand.sheetPadding).frame(width:660,height:430).onAppear {
             items = app.library.history(doc.url)
-            selected = items.first?.id
-        }.onChange(of:selected){ if let selected { text = try? TextSource.load(TextSource.read(URL(fileURLWithPath:selected))).text } }
+        }.onChange(of:selected,initial:true) {
+            loaded=nil
+            if selected.count==1,let id=selected.first,
+               let value=try? TextSource.load(TextSource.read(URL(fileURLWithPath:id))).text {
+                loaded=(id,value)
+            }
+        }
+    }
+}
+
+private struct VersionExcerpt:View {
+    let item:Version
+    @State private var excerpt:String?
+    var body:some View {
+        VStack(alignment:.leading,spacing:6) {
+            Text(item.date.formatted(date:.abbreviated,time:.standard))
+                .font(.caption.weight(.medium)).foregroundStyle(Brand.accent)
+            if let excerpt {Text(excerpt).lineLimit(6).lineSpacing(4).textSelection(.enabled)}
+            Divider()
+        }
+        .listRowID("history.preview."+item.url.lastPathComponent)
+        .task(id:item.id) {
+            let url=item.url
+            let value=await Task.detached(priority:.userInitiated) {
+                guard let source=try? TextSource.load(TextSource.read(url)) else {return "无法读取所选版本。"}
+                return String(source.text.prefix(800))
+            }.value
+            if !Task.isCancelled {excerpt=value}
+        }
     }
 }

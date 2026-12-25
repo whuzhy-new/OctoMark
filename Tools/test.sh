@@ -8,7 +8,7 @@ bin=".build/SwiftToolchain/swift-6.2.3-RELEASE-osx-package.pkg/Payload/usr/bin/s
 if [[ ! -x "$bin" ]]; then bin="$(xcrun -f swiftc)"; fi
 "${SWIFTC:-$bin}" -sdk "${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}" -target "$(uname -m)-apple-macos26.0" \
     -module-cache-path .build/modules -swift-version 5 -parse-as-library Sources/Document.swift Sources/Library.swift \
-    Sources/Editing.swift Sources/MarkdownCopy.swift Tests/Core.swift -o .build/test-core
+    Sources/Editing.swift Sources/MarkdownCopy.swift Sources/RowSelection.swift Tests/Core.swift -o .build/test-core
 .build/test-core .build | tee ".build/checks/$stamp-core.log"
 if [[ "${1:-}" == "core" ]]; then exit 0; fi
 bash Tools/build.sh qa
@@ -28,6 +28,7 @@ fi
 if [[ "${1:-}" == "motion" ]]; then exit 0; fi
 run_qa integration "INTEGRATION PASS" --test
 if [[ "${1:-}" == "tour" ]]; then
+    run_qa lists "LISTS PASS" --test --lists
     run_qa tabs "TABS PASS" --tour --tabs
     run_qa tour "TOUR PASS" --tour
     run_qa theme "HEADER PASS" --tour --tabs --header

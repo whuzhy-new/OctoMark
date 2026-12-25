@@ -62,6 +62,8 @@ struct QuickOpen:View {
     @State private var query = ""
     @State private var hits:[SearchHit] = []
     @State private var selected = 0
+    @State private var keyboardRow = 0
+    @StateObject private var choice = ListChoice<Int>()
     @State private var searching = false
     @FocusState private var focused:Bool
     private var items:[CommandItem] {
@@ -97,11 +99,17 @@ struct QuickOpen:View {
                     ScrollView {
                         LazyVStack(spacing:3) {
                             ForEach(Array(rows.enumerated()),id:\.offset) { i,item in
-                                Button { invoke(i,in:rows) } label: {
+                                let picked=choice.includes(i,fallback:i==selected)
+                                Button {
+                                    guard !searching else {return}
+                                    let shift=NSApp.currentEvent?.modifierFlags.contains(.shift)==true
+                                    if commands || choice.click(i,current:shift ? keyboardRow:nil) { invoke(i,in:rows) }
+                                } label: {
                                     HStack(spacing:12) {
-                                        Image(systemName:item.icon).foregroundStyle(i == selected ? Brand.accent : Brand.muted)
+                                        Image(systemName:picked && choice.value.engaged ? "checkmark.circle.fill":item.icon)
+                                            .foregroundStyle(picked ? Brand.accent : Brand.muted)
                                             .font(.system(size:16)).frame(width:22)
-                                            .motion(Motion.hover,value:i == selected)
+                                            .motion(Motion.hover,value:picked)
                                         VStack(alignment:.leading,spacing:3) {
                                             Text(item.name).font(.system(size:14,weight:.medium)).lineLimit(1)
                                             if !commands { Text(item.shortcut).font(.callout).foregroundStyle(Brand.muted).lineLimit(1) }
@@ -114,25 +122,40 @@ struct QuickOpen:View {
                                     }.padding(.horizontal,12).frame(height:commands ? 39 : 53)
                                         .background {
                                             RoundedRectangle(cornerRadius:Brand.radius)
-                                                .fill(i == selected ? Brand.accent.opacity(0.12) : .clear)
-                                                .motion(Motion.hover,value:i == selected)
+                                                .fill(picked ? Brand.accent.opacity(0.12) : .clear)
+                                                .motion(Motion.hover,value:picked)
                                         }
                                         .contentShape(Rectangle())
                                 }.buttonStyle(.plain).id(i)
-                                    .onHover { if $0 { selected = i } }
+                                    .listRowID((commands ? "command." : "search.")+String(i))
+                                    .accessibilityAddTraits(picked ? .isSelected:[])
+                                    .onHover { if $0 && !choice.value.engaged { selected = i } }
+                                    .contextMenu {
+                                        if !commands && !searching {
+                                            let ids=choice.targets(i)
+                                            let files=targets(ids)
+                                            Button(files.files.count>1 ? "打开 \(files.files.count) 篇文稿" : "打开文稿") {open(ids)}
+                                            FileSelectionMenu(app:app,targets:files,allowOpen:false)
+                                        }
+                                    }
                             }
                         }.padding(9)
-                    }.onChange(of:selected) { proxy.scrollTo(selected) }
+                    }.listKeys(choice,order:commands || searching ? []:Array(rows.indices),action:act)
+                        .onChange(of:selected) { proxy.scrollTo(selected) }
+                        .onChange(of:choice.value.lead) { _,id in
+                            if let id {proxy.scrollTo(id)}
+                        }
                 }
             }
         }
         .frame(width:555,height:394)
         .onAppear{focused = true}
-        .onChange(of:query){selected = 0}
+        .onChange(of:query){selected = 0;keyboardRow = 0;choice.clear()}
         .onMoveCommand { direction in
-            if !rows.isEmpty {
+            if !choice.value.engaged && !rows.isEmpty {
                 if direction == .up {selected = (selected+rows.count-1)%rows.count}
                 if direction == .down {selected = (selected+1)%rows.count}
+                keyboardRow=selected
             }
         }
         .task(id:query) {
@@ -148,6 +171,30 @@ struct QuickOpen:View {
             }
             let result = await withTaskCancellationHandler(operation:{ await search.value },onCancel:{search.cancel()})
             if !Task.isCancelled && query == term { hits = result;selected = 0;searching = false }
+        }
+    }
+    private func targets(_ ids:[Int]) -> FileTargets {
+        FileTargets(ids.compactMap{ hits.indices.contains($0) ? hits[$0].url:nil })
+    }
+    private func act(_ action:ListAction,_ ids:[Int]) -> Bool {
+        guard !commands,!searching else {return false}
+        if action == .open || action == .space {open(ids);return true}
+        return targets(ids).perform(action,in:app)
+    }
+    private func open(_ ids:[Int]) {
+        guard !searching,!ids.isEmpty else {return}
+        let files=targets(ids).files
+        // Keep the first selected match per file and open just one tab for it.
+        let matches=Dictionary(ids.compactMap { i -> (String,Int)? in
+            guard hits.indices.contains(i),hits[i].line>=0 else {return nil}
+            return (hits[i].url.path,hits[i].line)
+        },uniquingKeysWith:{first,_ in first})
+        app.modal=nil
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.16) {
+            app.start(files)
+            for doc in app.docs {
+                if let line=matches[doc.url.path] {doc.jump(line:line,select:true)}
+            }
         }
     }
     func invoke(_ index:Int,in items:[CommandItem]) {

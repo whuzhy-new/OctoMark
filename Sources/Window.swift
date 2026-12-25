@@ -141,6 +141,10 @@ struct Toast: View {
 
 struct EmptyLibrary: View {
     @ObservedObject var app:Workspace
+    @StateObject private var choice = ListChoice<String>()
+    private func targets(_ paths:[String]) -> FileTargets {
+        FileTargets(paths.map{URL(fileURLWithPath:$0)})
+    }
     var body: some View {
         VStack(spacing:21) {
             BrandLockup(width:218)
@@ -149,21 +153,33 @@ struct EmptyLibrary: View {
                 Button("新建文稿",systemImage:"square.and.pencil"){app.newDocument()}.buttonStyle(.glassProminent)
             }.controlSize(.large)
             if !app.recent.isEmpty {
-                VStack(alignment:.leading,spacing:10) {
+                let paths=Array(app.recent.prefix(5))
+                VStack(alignment:.leading,spacing:2) {
                     Text("最近打开").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                    ForEach(app.recent.prefix(5),id:\.self){ path in
+                        .padding(.leading,8).padding(.bottom,5)
+                    ForEach(paths,id:\.self){ path in
                         let url = URL(fileURLWithPath:path)
+                        let picked=choice.includes(path)
                         Button {
-                            app.open(url)
+                            if choice.click(path) {app.open(url)}
                         } label: {
                             HStack {
-                                Label(url.lastPathComponent,systemImage:"doc.text").lineLimit(1)
+                                Label(url.lastPathComponent,systemImage:picked ? "checkmark.circle.fill":"doc.text").lineLimit(1)
+                                    .foregroundStyle(picked ? Brand.accent:Color.primary)
                                 Spacer()
                                 Text(url.deletingLastPathComponent().lastPathComponent).foregroundStyle(.secondary).lineLimit(1)
-                            }.contentShape(Rectangle())
+                            }.padding(.horizontal,8).frame(height:30)
+                                .background(picked ? Brand.accent.opacity(0.115) : .clear,in:.rect(cornerRadius:Brand.radius))
+                                .contentShape(Rectangle()).motion(Motion.tab,value:picked)
                         }.buttonStyle(.plain).help(url.displayPath)
+                            .listRowID("recent."+url.lastPathComponent)
+                            .accessibilityAddTraits(picked ? .isSelected:[])
+                            .contextMenu {
+                                FileSelectionMenu(app:app,targets:targets(choice.targets(path)),recent:true)
+                            }
                     }
                 }.frame(width:350).padding(.top,18)
+                    .listKeys(choice,order:paths) {action,ids in targets(ids).perform(action,in:app)}
             }
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
     }

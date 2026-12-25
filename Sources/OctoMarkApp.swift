@@ -72,7 +72,9 @@ struct NativeCommands: Commands {
             }.disabled(app.recent.isEmpty || app.modal != nil)
         }
         CommandGroup(replacing:.saveItem){
-            Button("关闭文稿"){ if let doc = app.active {app.close(doc)} }.keyboardShortcut("w").disabled(disabled)
+            Button("关闭文稿"){
+                if !ListKeys.route(.close),let doc = app.active {app.close(doc)}
+            }.keyboardShortcut("w").disabled(disabled)
             Button("保存"){ if let doc = app.active {app.save(doc)} }.keyboardShortcut("s").disabled(disabled)
             Button("另存为…"){ if let doc = app.active {app.saveCopy(doc)} }.keyboardShortcut("s",modifiers:[.command,.shift]).disabled(disabled)
             Button("版本历史…"){ app.modal = .history }.disabled(disabled)
@@ -139,7 +141,9 @@ struct NativeCommands: Commands {
             Button("实际大小"){app.prefs.fontSize = 17}.keyboardShortcut("0")
         }
         CommandMenu("文稿"){
-            Button("添加或取消星标"){ if let doc = app.active {app.toggleStar(doc.url)} }.keyboardShortcut("d").disabled(disabled)
+            Button("添加或取消星标"){
+                if !ListKeys.route(.star),let doc = app.active {app.toggleStar(doc.url)}
+            }.keyboardShortcut("d").disabled(app.modal != nil || (app.active == nil && app.roots.isEmpty))
             Button("统计信息"){app.modal = .statistics}.disabled(disabled)
             Button("后退"){app.navigate(back:true)}.keyboardShortcut("[").disabled(app.goBack.isEmpty || app.modal != nil)
             Button("前进"){app.navigate(back:false)}.keyboardShortcut("]").disabled(app.goForward.isEmpty || app.modal != nil)

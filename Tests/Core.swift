@@ -12,6 +12,7 @@ struct CoreTest {
         do { try run() } catch { print("FAIL",error.localizedDescription); exit(1) }
     }
     static func run() throws {
+        try selection()
         let root = URL(fileURLWithPath:CommandLine.arguments[1]).appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:root)}
         let library = Library(root:root)
@@ -160,8 +161,46 @@ struct CoreTest {
         let branch=toc.outline[1]
         try check(toc.visibleOutline(folded:[branch.id]).map(\.heading.line)==[0,1,4,6],"大纲折叠只影响本分支，跳级标题与重名标题独立")
         try check(toc.section(branch.id,in:chapters)=="### 甲\n小节\n#### 细节\n","复制整节包含下级内容，止于同级标题")
+        try check(toc.sections([branch.id,toc.outline[2].id,toc.outline[4].id],in:chapters)=="### 甲\n小节\n#### 细节\n\n# 下一章","复制多节去重子标题并保持文档顺序")
+        try check(toc.sections(Set(toc.outline.map(\.id)),in:chapters)==chapters,"连续章节保持原有空行")
+        let list="- [ ] 甲😀\n段落\n> 1. [X] 乙\n- [ ] 丙\n```\n- [ ] 跳过\n```\n- [ ] 丁"
+        try check(MarkdownEdit.toggle(list,lines:[0,2,7],checked:true)?.applying(list)=="- [x] 甲😀\n段落\n> 1. [X] 乙\n- [ ] 丙\n```\n- [ ] 跳过\n```\n- [x] 丁","一次勾选跳过已完成、未选任务和代码块")
+        try check(MarkdownEdit.toggle(list,lines:[0,5],checked:true)==nil,"过时的任务选区不会部分写入")
+        try check(DocumentIndex.make(list).taskSource([0,2],in:list)=="- [ ] 甲😀\n> 1. [X] 乙","复制任务保留引用和勾选状态")
         try check(DocumentIndex.make("前言\n\n"+chapters).outline[1].id==branch.id,"标题之前插入正文保留分支身份")
         try check(DocumentIndex.make(long).headings.count == 1100 && DocumentIndex.make(long).taskTotal==1100,"千节长文目录和任务索引")
         print("\(count) checks passed")
+    }
+
+    static func selection() throws {
+        let ids=[0,1,2,3,4,5,6]
+        var rows=RowSelection<Int>()
+        rows.choose(3,in:ids,current:1,command:true)
+        try check(rows.members==[1,3] && rows.anchor==3,"首次 ⌘ 点选叠加当前项")
+        rows.choose(6,in:ids,command:true)
+        rows.choose(1,in:ids,command:true)
+        try check(rows.ordered(in:ids)==[3,6] && rows.anchor==6,"⌘ 分散选择、取消和保留最近的起点")
+        rows.choose(2,in:ids,shift:true)
+        try check(rows.ordered(in:ids)==[2,3,4,5,6],"⇧ 反选范围包括首尾")
+        rows.choose(5,in:ids,shift:true)
+        try check(rows.ordered(in:ids)==[5,6] && rows.anchor==6,"重复 ⇧ 选择可以缩短范围")
+        rows.choose(0,in:ids,command:true)
+        rows.choose(2,in:ids,command:true,shift:true)
+        try check(rows.ordered(in:ids)==[0,1,2,5,6],"⌘⇧ 追加一段并保留分散选择")
+        rows.reconcile([6,5,4,0])
+        try check(rows.ordered(in:[6,5,4,0])==[6,5,0],"隐藏项从选择移除，顺序按当前画面")
+        rows.choose(4,in:[6,5,4,0],shift:true)
+        try check(rows.members==[0,4],"重新排序后按可见行计算范围")
+        rows.choose(5,in:ids)
+        rows.choose(5,in:ids,command:true)
+        try check(rows.engaged && rows.members.isEmpty,"最后一项也能取消，不回选当前文稿")
+        rows.choose(3,in:ids,current:5,command:true)
+        try check(rows.members==[3],"明确空选后下一次 ⌘ 只添加本项")
+        rows.reconcile([1,4])
+        try check(!rows.engaged && rows.members.isEmpty,"原行移走后释放无效的选择")
+        rows.choose(4,in:[1,4],current:3,shift:true)
+        try check(rows.members==[4],"起点已折叠时不误选其他行")
+        rows.selectAll(in:[4,6])
+        try check(rows.members==[4,6] && rows.lead==6,"全选只包含本列表当前可见项")
     }
 }

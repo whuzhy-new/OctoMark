@@ -51,6 +51,7 @@ struct BrandLockup: View {
 struct Sidebar: View {
     @ObservedObject var app: Workspace
     @Environment(\.colorScheme) var scheme
+    @StateObject private var choice = ListChoice<SidebarRow>()
     var body: some View {
         VStack(spacing:0) {
             HStack(spacing:0) {
@@ -71,26 +72,36 @@ struct Sidebar: View {
                 .background(Color.primary.opacity(scheme == .dark ? 0.09 : 0.055),in:RoundedRectangle(cornerRadius:Brand.radius))
                 .contentShape(Rectangle())
             }.buttonStyle(.plain).padding(.horizontal,15).padding(.bottom,13)
-            ScrollView {
-                VStack(alignment:.leading,spacing:2) {
-                    SidebarGroup(icon:"clock",title:"最近打开",expanded:$app.showRecent) {
-                        links(Array(app.recent.prefix(8)),empty:"暂无最近文稿")
-                    }
-                    SidebarGroup(icon:"star",title:"星标文稿",expanded:$app.showStars) {
-                        links(app.favorites,empty:"还没有星标文稿")
-                    }
-                    ForEach(app.roots) { root in
-                        section(root)
-                    }
-                    if let first = app.directoryProblems.first {
-                        Button { app.rescan() } label: {
-                            Label("部分目录未读取，重试",systemImage:"arrow.clockwise")
-                                .font(.caption).padding(8)
-                        }.buttonStyle(.plain).help(first)
-                    }
-                    Spacer(minLength:12)
-                }.padding(.horizontal,10)
-            }.scrollIndicators(.automatic)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment:.leading,spacing:2) {
+                        SidebarGroup(icon:"clock",title:"最近打开",expanded:$app.showRecent) {
+                            links(Array(app.recent.prefix(8)),section:.recent,empty:"暂无最近文稿")
+                        }
+                        SidebarGroup(icon:"star",title:"星标文稿",expanded:$app.showStars) {
+                            links(app.favorites,section:.stars,empty:"还没有星标文稿")
+                        }
+                        ForEach(app.roots) { root in
+                            section(root)
+                        }
+                        if let first = app.directoryProblems.first {
+                            Button { app.rescan() } label: {
+                                Label("部分目录未读取，重试",systemImage:"arrow.clockwise")
+                                    .font(.caption).padding(8)
+                            }.buttonStyle(.plain).help(first)
+                        }
+                        Spacer(minLength:12)
+                    }.padding(.horizontal,10).environmentObject(choice)
+                }.scrollIndicators(.automatic)
+                .listKeys(choice,order:app.sidebarRows) { action,rows in
+                    FileTargets(rows.map(\.url)).perform(action,in:app)
+                }
+                .onChange(of:choice.value.lead) { _,row in if let row {proxy.scrollTo(row)} }
+                .onChange(of:app.active?.id) {
+                    if app.active?.url.path != choice.value.lead?.path {choice.clear()}
+                }
+                .onChange(of:app.sidebar && !app.focus) { if !app.sidebar || app.focus {choice.clear()} }
+            }
             HStack(spacing:8) {
                 Button { app.chooseFiles() } label: {
                     Label("打开",systemImage:"folder").font(.system(size:13,weight:.medium))
@@ -124,10 +135,10 @@ struct Sidebar: View {
         .toolbar { ToolbarItem(placement:.automatic) { EmptyView() } }
     }
 
-    private func links(_ paths:[String],empty:String) -> some View {
+    private func links(_ paths:[String],section:SidebarRow.Section,empty:String) -> some View {
         VStack(alignment:.leading,spacing:2) {
             ForEach(paths,id:\.self) { path in
-                FileLink(app:app,url:URL(fileURLWithPath:path),indent:1)
+                FileLink(app:app,row:SidebarRow(section:section,path:path),indent:1)
             }
             if paths.isEmpty { smallHint(empty) }
         }.motion(Motion.tab,value:paths)
@@ -162,7 +173,7 @@ struct Sidebar: View {
             Fold(expanded:!collapsed) {
                 VStack(alignment:.leading,spacing:2) {
                     if let children = root.children, !children.isEmpty {
-                        ForEach(children) { item in TreeRow(app:app,item:item,depth:0) }
+                        ForEach(children) { item in TreeRow(app:app,item:item,depth:0,section:.tree(root.id)) }
                     } else if !app.busy { smallHint("没有 Markdown 文稿") }
                 }.padding(.top,2)
             }
@@ -196,25 +207,36 @@ struct SidebarGroup<Content: View>: View {
 
 struct TreeRow: View {
     @ObservedObject var app: Workspace
+    @EnvironmentObject private var choice:ListChoice<SidebarRow>
     var item: FileNode
     var depth: Int
+    let section:SidebarRow.Section
     @State private var hover = false
     var body: some View {
         if let children = item.children {
             let folded = app.collapsed.contains(item.id)
+            let row = SidebarRow(section:section,path:item.id,folder:true)
+            let picked = choice.includes(row)
             VStack(alignment:.leading,spacing:0) {
-                Button { app.toggleCollapsed(item.id) } label: {
+                Button {
+                    if choice.click(row,active:app.active?.url) {
+                        app.toggleCollapsed(item.id)
+                    }
+                } label: {
                     HStack(spacing:7) {
                         Image(systemName:"chevron.right").disclosureRotation(!folded)
                             .font(.system(size:10,weight:.semibold)).foregroundStyle(Brand.muted).frame(width:10)
-                        Image(systemName:"folder").font(.system(size:15,weight:.regular)).frame(width:17)
+                        Image(systemName:picked && choice.value.members.count>1 ? "checkmark.circle.fill":"folder")
+                            .font(.system(size:15,weight:.regular)).frame(width:17)
                         Text(item.title).font(.system(size:Brand.textSize,weight:.medium)).lineLimit(1)
                         Spacer(minLength:0)
                     }.padding(.leading,9+CGFloat(min(depth,5))*14).padding(.trailing,10)
                         .frame(height:Brand.rowHeight)
-                        .background(hover ? Color.primary.opacity(0.05) : .clear,in:RoundedRectangle(cornerRadius:Brand.radius))
+                        .foregroundStyle(picked ? Brand.accent:Color.primary)
+                        .background(picked ? Brand.accent.opacity(0.115) : hover ? Color.primary.opacity(0.05) : .clear,in:RoundedRectangle(cornerRadius:Brand.radius))
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain)
+                    .id(row).listRowID("sidebar.folder."+item.title).accessibilityAddTraits(picked ? .isSelected:[])
                     .overlay(alignment:.trailing) { if hover {
                         ToolButton("plus","在这里新建文稿",size:25) { app.newDocument(item.url) }.padding(.trailing,4)
                     } }
@@ -222,13 +244,18 @@ struct TreeRow: View {
                     .motion(Motion.hover,value:hover)
                     .help(item.url.displayPath)
                     .contextMenu {
-                        Button("新建文稿",systemImage:"square.and.pencil"){ app.newDocument(item.url) }
-                        Button("新建文件夹",systemImage:"folder.badge.plus"){ app.askNewFolder(in:item.url) }
-                        Button("在 Finder 中显示",systemImage:"folder"){ app.reveal(item.url) }
+                        let targets = choice.targets(row)
+                        if targets.count > 1 {
+                            FileSelectionMenu(app:app,targets:FileTargets(targets.map(\.url)))
+                        } else {
+                            Button("新建文稿",systemImage:"square.and.pencil"){ app.newDocument(item.url) }
+                            Button("新建文件夹",systemImage:"folder.badge.plus"){ app.askNewFolder(in:item.url) }
+                            Button("在 Finder 中显示",systemImage:"folder"){ app.reveal(item.url) }
+                        }
                     }
                 Fold(expanded:!folded) {
                     VStack(alignment:.leading,spacing:2) {
-                        ForEach(children) { node in TreeRow(app:app,item:node,depth:depth+1) }
+                        ForEach(children) { node in TreeRow(app:app,item:node,depth:depth+1,section:section) }
                         if children.isEmpty {
                             Button("新建文稿"){ app.newDocument(item.url) }.buttonStyle(.plain).foregroundStyle(Brand.muted)
                                 .font(.caption).padding(.leading,46).padding(.vertical,6)
@@ -237,22 +264,33 @@ struct TreeRow: View {
                 }
             }
         } else {
-            FileLink(app:app,url:item.url,indent:depth)
+            FileLink(app:app,row:SidebarRow(section:section,path:item.id),indent:depth)
         }
     }
 }
 
 struct FileLink: View {
     @ObservedObject var app: Workspace
-    var url: URL
+    @EnvironmentObject private var choice:ListChoice<SidebarRow>
+    let row:SidebarRow
+    private var url:URL {row.url}
     var indent: Int
     @State private var hover = false
-    private var active: Bool { app.active?.url.path == url.path }
-    private var marked: Bool { app.favorites.contains(url.path) }
+    private var active: Bool { choice.includes(row,fallback:app.active?.url.path == row.path) }
+    private var marked: Bool { app.favorites.contains(row.path) }
+    @ViewBuilder private var actions:some View {
+        let rows = choice.targets(row)
+        if rows.count > 1 {
+            FileSelectionMenu(app:app,targets:FileTargets(rows.map(\.url)),recent:rows.allSatisfy{$0.section == .recent})
+        } else { FileMenu(app:app,url:url) }
+    }
     var body: some View {
-        Button { app.open(url) } label: {
+        Button {
+            if choice.click(row,active:app.active?.url) {app.open(url)}
+        } label: {
             HStack(spacing:8) {
-                Image(systemName:"doc.text").font(.system(size:14,weight:.regular)).frame(width:17)
+                Image(systemName:active && choice.value.members.count>1 ? "checkmark.circle.fill":"doc.text")
+                    .font(.system(size:14,weight:.regular)).frame(width:17)
                     .foregroundStyle(active ? Brand.accent : Brand.muted)
                 Text(url.stem).font(.system(size:13.5,weight:active ? .medium : .regular)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength:1)
@@ -264,18 +302,17 @@ struct FileLink: View {
             .padding(.trailing,10).frame(height:Brand.rowHeight)
             .background(active ? Brand.accent.opacity(0.115) : (hover ? Color.primary.opacity(0.05) : .clear),in:RoundedRectangle(cornerRadius:Brand.radius))
             .contentShape(Rectangle())
-        }.buttonStyle(.plain).help(url.displayPath)
+        }.buttonStyle(.plain).id(row).help(url.displayPath)
+            .listRowID("sidebar.file."+url.lastPathComponent)
             .accessibilityAddTraits(active ? .isSelected : [])
             .overlay(alignment:.trailing) {
                 if hover {
-                    Menu {
-                        FileMenu(app:app,url:url)
-                    } label: { Image(systemName:"ellipsis").frame(width:25,height:24).contentShape(Rectangle()) }
+                    Menu { actions } label: { Image(systemName:"ellipsis").frame(width:25,height:24).contentShape(Rectangle()) }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                     .accessibilityLabel("文稿操作").padding(.trailing,4)
                 }
             }
-            .contextMenu { FileMenu(app:app,url:url) }
+            .contextMenu { actions }
             .onHover { hover = $0 }
             .motion(Motion.hover,value:hover)
             .motion(Motion.tab,value:active)

@@ -191,12 +191,28 @@ enum MarkdownEdit {
     }
 
     static func toggle(_ text: String,line: Int,checked: Bool) -> TextEdit? {
-        let s = text as NSString
-        let index = DocumentIndex.make(text)
-        guard index.lineStarts.indices.contains(line),index.tasks.contains(where:{$0.line==line}) else {return nil}
-        let lineRange = s.lineRange(for:NSRange(location:index.offset(at:line),length:0))
-        guard let m = DocumentIndex.taskRegex.firstMatch(in:text,options:.withTransparentBounds,range:lineRange) else { return nil }
-        return .literal(checked ? "x" : " ",range:m.range(at:1))
+        toggle(text,lines:[line],checked:checked)
+    }
+
+    // All replacements are one UTF-16 unit. Preserve the text between them
+    // verbatim and return one edit, so one Undo restores the whole selection.
+    static func toggle(_ text:String,lines:Set<Int>,checked:Bool) -> TextEdit? {
+        let s=text as NSString,index=DocumentIndex.make(text)
+        let selected=index.tasks.filter{lines.contains($0.line)}
+        guard selected.count==lines.count else {return nil}
+        var marks=[NSRange]()
+        for task in selected where task.done != checked {
+            let range=s.lineRange(for:NSRange(location:index.offset(at:task.line),length:0))
+            guard let m=DocumentIndex.taskRegex.firstMatch(in:text,options:.withTransparentBounds,range:range) else {return nil}
+            marks.append(m.range(at:1))
+        }
+        guard let first=marks.first,let last=marks.last else {return nil}
+        let range=NSUnionRange(first,last)
+        let value=NSMutableString(string:s.substring(with:range))
+        for mark in marks {
+            value.replaceCharacters(in:NSRange(location:mark.location-range.location,length:1),with:checked ? "x":" ")
+        }
+        return .literal(value as String,range:range)
     }
 
     static func matches(_ value: String,_ needle: String,exact: Bool) -> [NSRange] {

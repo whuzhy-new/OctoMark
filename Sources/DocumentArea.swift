@@ -197,6 +197,7 @@ struct OutlineView:View {
     var overlay = false
     @Environment(\.colorScheme) var scheme
     @State private var hovering:Int?
+    @StateObject private var choice = ListChoice<String>()
     private struct Page:Hashable { let doc:UUID; let mode:Int }
     @State private var mode = 0
     @Namespace private var selection
@@ -204,6 +205,7 @@ struct OutlineView:View {
         let current = mode == index
         return Button(name) {mode=index}
             .buttonStyle(.plain)
+            .listRowID("outline.mode.\(index)")
             .foregroundStyle(current ? app.prefs.color("ink",scheme) : app.prefs.color("muted",scheme))
             .fontWeight(current ? .semibold:.regular)
             .frame(height:24).contentShape(Rectangle())
@@ -244,6 +246,26 @@ struct OutlineView:View {
             Spacer(minLength:0)
         }.padding(.leading,overlay ? 16 : 10).padding(.trailing,18)
             .padding(.top,overlay ? 18 : 46).padding(.bottom,20)
+            .onChange(of:Page(doc:doc.id,mode:mode)) {choice.clear()}
+    }
+    private func jump(_ line:Int) {
+        doc.jump(line:line,select:true)
+        if overlay {app.floatingOutline=false}
+    }
+    private func copy(_ ids:[String]) {
+        guard !ids.isEmpty else {return}
+        if let value=DocumentIndex.make(doc.text).sections(Set(ids),in:doc.text) {
+            app.copy(value,message:ids.count==1 ? "已复制本节及其子章节" : "已复制所选章节")
+        } else { app.notify("标题已更改，请重新选择") }
+    }
+    private func act(_ action:ListAction,_ ids:[String]) -> Bool {
+        switch action {
+        case .copy: copy(ids)
+        case .open,.space:
+            if let id=choice.target,let entry=doc.index.outline.first(where:{$0.id==id}) {jump(entry.heading.line)}
+        default: return false
+        }
+        return true
     }
     @ViewBuilder private var headings:some View {
         if doc.index.headings.isEmpty {
@@ -255,18 +277,22 @@ struct OutlineView:View {
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:2) {
                     ForEach(entries) { entry in
-                        headingRow(entry,active:current==entry.id).id(entry.id).transition(.opacity)
+                        headingRow(entry,current:current).id(entry.id).transition(.opacity)
                     }
                 }.motion(Motion.fold,value:doc.foldedHeadings)
-            }.onChange(of:current,initial:true) { if let current {proxy.scrollTo(current)} }
+            }.listKeys(choice,order:entries.map(\.id),action:act)
+                .onChange(of:choice.value.lead) { _,id in if let id {proxy.scrollTo(id)} }
+                .onChange(of:current,initial:true) { if !choice.value.engaged,let current {proxy.scrollTo(current)} }
         }
     }
-    private func headingRow(_ entry:OutlineEntry,active:Bool) -> some View {
+    private func headingRow(_ entry:OutlineEntry,current:String?) -> some View {
         let h=entry.heading, folded=doc.foldedHeadings.contains(entry.id)
         let hover=hovering==h.line
+        let active=choice.includes(entry.id,fallback:current==entry.id)
         return HStack(spacing:0) {
             if entry.hasChildren {
                 Button {
+                    guard !choice.selectIfModified(entry.id,current:current) else {return}
                     if folded {doc.foldedHeadings.remove(entry.id)}
                     else {doc.foldedHeadings.insert(entry.id)}
                 } label:{
@@ -276,14 +302,17 @@ struct OutlineView:View {
                     .help(folded ? "展开子标题" : "折叠子标题")
             } else { Color.clear.frame(width:22,height:1) }
             Button {
-                doc.jump(line:h.line,select:true)
-                if overlay {app.floatingOutline=false}
+                if choice.click(entry.id,current:current) {jump(h.line)}
             } label:{
                 Text(h.title).font(.system(size:13,weight:active ? .semibold : .regular))
                     .lineLimit(2).multilineTextAlignment(.leading)
                     .fixedSize(horizontal:false,vertical:true).padding(.vertical,7)
                     .frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
             }.buttonStyle(.plain).help(h.title).accessibilityAddTraits(active ? .isSelected:[])
+                .listRowID("outline.line.\(h.line)")
+            if active && choice.value.members.count>1 {
+                Image(systemName:"checkmark").font(.caption.weight(.semibold)).allowsHitTesting(false)
+            }
         }
         .padding(.leading,CGFloat(entry.parents.count)*10).padding(.trailing,6)
         .foregroundStyle(active ? Brand.accent : app.prefs.color(hover ? "ink":"muted",scheme))
@@ -293,11 +322,8 @@ struct OutlineView:View {
         .onHover { hovering=$0 ? h.line:nil }
         .motion(Motion.hover,value:hover).motion(Motion.tab,value:active)
         .contextMenu {
-            Button("复制本节 Markdown",systemImage:"doc.on.doc") {
-                if let value=DocumentIndex.make(doc.text).section(entry.id,in:doc.text) {
-                    app.copy(value,message:"已复制本节及其子章节")
-                } else { app.notify("标题已更改，请重新选择") }
-            }
+            let ids=choice.targets(entry.id)
+            Button(ids.count>1 ? "复制所选章节的 Markdown":"复制本节 Markdown",systemImage:"doc.on.doc") {copy(ids)}
         }
     }
 }
@@ -306,6 +332,71 @@ struct TaskList: View {
     @ObservedObject var doc:Manuscript
     @ObservedObject var app:Workspace
     var overlay:Bool
+    @StateObject private var choice = ListChoice<Int>()
+
+    private func jump(_ line:Int) {
+        doc.jump(line:line,select:true)
+        if overlay { app.floatingOutline = false }
+    }
+    private func copy(_ ids:[Int]) {
+        guard !ids.isEmpty else {return}
+        if let value=DocumentIndex.make(doc.text).taskSource(Set(ids),in:doc.text) {
+            app.copy(value,message:"已复制 \(ids.count) 个任务")
+        } else {app.notify("任务已更改，请重新选择")}
+    }
+    private func act(_ action:ListAction,_ ids:[Int]) -> Bool {
+        switch action {
+        case .open:
+            if let line=choice.target {jump(line)}
+        case .space:
+            let lines=Set(ids)
+            let needsCheck=doc.index.tasks.contains {lines.contains($0.line) && !$0.done}
+            if app.active === doc {app.toggleTasks(lines:lines,checked:needsCheck)}
+        case .copy: copy(ids)
+        default: return false
+        }
+        return true
+    }
+
+    private func row(_ task:DocumentIndex.TaskItem) -> some View {
+        let picked=choice.includes(task.id)
+        return HStack(alignment:.firstTextBaseline,spacing:7) {
+            Toggle("完成",isOn:Binding(get:{task.done},set:{checked in
+                if !choice.selectIfModified(task.id),app.active === doc {
+                    app.toggleTasks(lines:Set(choice.targets(task.id)),checked:checked)
+                }
+            }))
+                .toggleStyle(.checkbox).labelsHidden()
+                .accessibilityLabel(task.name)
+                .listRowID("task.check.\(task.id)")
+            Button {
+                if choice.click(task.id) {jump(task.line)}
+            } label: {
+                Text(task.name).strikethrough(task.done).lineLimit(3).multilineTextAlignment(.leading)
+                    .foregroundStyle(picked ? Brand.accent : task.done ? Brand.muted:Color.primary)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                    .padding(.vertical,5).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).motion(Motion.tab,value:task.done)
+            .accessibilityAddTraits(picked ? .isSelected:[])
+            .listRowID("task.line.\(task.id)")
+        }
+        .padding(.horizontal,6).frame(minHeight:29)
+        .background(picked ? Brand.accent.opacity(0.115) : .clear,in:.rect(cornerRadius:7))
+        .motion(Motion.tab,value:picked)
+        .contextMenu {
+            let ids=choice.targets(task.id)
+            Button("标记为已完成",systemImage:"checkmark.square") {
+                if app.active === doc {app.toggleTasks(lines:Set(ids),checked:true)}
+            }
+            Button("标记为未完成",systemImage:"square") {
+                if app.active === doc {app.toggleTasks(lines:Set(ids),checked:false)}
+            }
+            Divider()
+            Button("复制任务 Markdown",systemImage:"doc.on.doc") {copy(ids)}
+        }
+    }
+
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
             if doc.index.taskTotal == 0 {
@@ -314,24 +405,15 @@ struct TaskList: View {
                 ProgressView(value:Double(doc.index.taskDone),total:Double(doc.index.taskTotal))
                     .motion(Motion.tab,value:doc.index.taskDone)
                 Text("已完成 \(doc.index.taskDone) / \(doc.index.taskTotal)").font(.caption).foregroundStyle(Brand.muted)
-                ScrollView {
-                    LazyVStack(alignment:.leading,spacing:12) {
-                        ForEach(doc.index.tasks) { task in
-                            HStack(alignment:.firstTextBaseline,spacing:7) {
-                                Toggle("完成",isOn:Binding(get:{task.done},set:{app.toggleTask(line:task.line,checked:$0)}))
-                                    .toggleStyle(.checkbox).labelsHidden()
-                                Button {
-                                    doc.jump(line:task.line,select:true)
-                                    if overlay { app.floatingOutline = false }
-                                } label: {
-                                    Text(task.name).strikethrough(task.done).lineLimit(3).multilineTextAlignment(.leading)
-                                        .foregroundStyle(task.done ? Brand.muted:Color.primary)
-                                }
-                                .buttonStyle(.plain).motion(Motion.tab,value:task.done)
-                                Spacer(minLength:1)
-                            }
-                        }
-                    }.padding(.vertical,4)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment:.leading,spacing:2) {
+                            ForEach(doc.index.tasks) { task in row(task).id(task.id) }
+                        }.padding(.vertical,4)
+                    }
+                    .listKeys(choice,order:doc.index.tasks.map(\.id),action:act)
+                    .onChange(of:choice.value.lead) { _,id in if let id {proxy.scrollTo(id)} }
+                    .onChange(of:doc.id) {choice.clear()}
                 }
             }
         }.padding(.leading,12)

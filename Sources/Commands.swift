@@ -58,7 +58,10 @@ extension Workspace {
         }
     }
     func toggleTask(line:Int,checked:Bool) {
-        guard let doc = active,var edit = MarkdownEdit.toggle(doc.text,line:line,checked:checked) else { return }
+        toggleTasks(lines:[line],checked:checked)
+    }
+    func toggleTasks(lines:Set<Int>,checked:Bool) {
+        guard let doc = active,var edit = MarkdownEdit.toggle(doc.text,lines:lines,checked:checked) else { return }
         edit.selection = doc.selection
         if let editor = doc.editor { editor.apply(edit,refocus:false,reveal:false) }
         else { applyBuffer(doc,edit:edit) }
@@ -98,6 +101,7 @@ extension Workspace {
         activate(docs[(i+docs.count+direction)%docs.count])
     }
     func dismissFocus() {
+        if let keys=NSApp.keyWindow?.firstResponder as? ListKeys {keys.cancelOperation(nil);return}
         if floatingOutline { floatingOutline = false; return }
         if active?.findShown == true { endFind() }
         else if focus { focus = false }

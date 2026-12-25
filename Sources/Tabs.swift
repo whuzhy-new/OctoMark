@@ -29,11 +29,12 @@ private struct RailItem:Identifiable {
 }
 private struct TabDrag {
     var source:UUID
+    var batch:[UUID]
     var delta:CGFloat
     var target:UUID?
     var edge:TabLanding
     var outside:Bool = false
-    func includes(_ item:RailItem) -> Bool {source==item.id || source==item.group?.id}
+    func includes(_ item:RailItem) -> Bool {batch.contains(item.id) || source==item.group?.id}
 }
 
 struct TabStrip: View {
@@ -45,6 +46,7 @@ struct TabStrip: View {
     @State private var monitor:Any?
     @State private var cancelled=false
     @State private var draft:GroupDraft?
+    @StateObject private var choice = ListChoice<UUID>()
     private let height = Brand.tabBarHeight
     private func reveal(in proxy:ScrollViewProxy) {
         guard let id=app.active?.id else {return}
@@ -75,12 +77,13 @@ struct TabStrip: View {
         guard let value,!cancelled,let first=entries.first,let last=entries.last,
               let source=entries.first(where:{$0.contains(value.startLocation.x)}) else {return nil}
         let p=value.location
+        let batch=source.tab == nil ? [source.id] : choice.targets(source.id)
         let end=last.start+last.width
         guard p.y >= -12,p.y<=height+12,p.x>=0,p.x<=max(viewport,end+9) else {return nil}
         // Empty rail after the last chip is also a drop target. Dragging past
         // your own group’s last tab is distinct from sorting inside it.
         if p.x>=end,let group=source.group,source.tab != nil,group.id==last.group?.id {
-            return TabDrag(source:source.id,delta:value.translation.width,target:last.id,edge:.after,outside:true)
+            return TabDrag(source:source.id,batch:batch,delta:value.translation.width,target:last.id,edge:.after,outside:true)
         }
         let hit=entries.first(where:{$0.contains(p.x)}) ?? (p.x < first.start ? first:last)
         let isGroup=source.tab == nil
@@ -89,8 +92,8 @@ struct TabStrip: View {
         if isGroup,let group=hit.group {
             to=edge == .before || group.folded ? group.id : group.members.last ?? group.id
         }
-        let own=hit.id==source.id || (isGroup && source.id==hit.group?.id)
-        return TabDrag(source:source.id,delta:value.translation.width,target:own ? nil:to,edge:edge)
+        let own=batch.contains(hit.id) || (isGroup && source.id==hit.group?.id)
+        return TabDrag(source:source.id,batch:batch,delta:value.translation.width,target:own ? nil:to,edge:edge)
     }
 
     private func dragGesture(_ entries:[RailItem],viewport:CGFloat) -> some Gesture {
@@ -101,8 +104,8 @@ struct TabStrip: View {
             }
             .onEnded { value in
                 guard let move=preview(value,in:entries,viewport:viewport),let target=move.target else {return}
-                if move.outside {app.removeFromGroup(move.source)}
-                else {app.placeTab(move.source,relativeTo:target,at:move.edge)}
+                if move.outside {app.removeFromGroups(move.batch)}
+                else {app.placeTab(move.source,relativeTo:target,at:move.edge,selection:move.batch)}
             }
     }
     private func trackEscape(_ dragging:Bool) {
@@ -122,7 +125,7 @@ struct TabStrip: View {
         let color=item.group?.color ?? Brand.accent
         Group {
             if let tab=item.tab {
-                TabTitle(doc:tab,app:app,indicator:indicator,width:item.width,draft:$draft)
+                TabTitle(doc:tab,app:app,indicator:indicator,width:item.width,draft:$draft,choice:choice)
                     .overlay(alignment:.bottom) {
                         if let group=item.group {
                             Rectangle().fill(group.color).frame(height:2.5).allowsHitTesting(false)
@@ -155,6 +158,20 @@ struct TabStrip: View {
         .zIndex(moving ? 3 : (targeted ? 2 : (item.tab === app.active ? 1:0)))
         .transition(reduce ? .identity:.opacity.combined(with:.offset(y:4)))
     }
+    private func act(_ action:ListAction,_ ids:[UUID]) -> Bool {
+        let selected = Set(ids)
+        let tabs = app.docs.filter {selected.contains($0.id)}
+        switch action {
+        case .close: app.closeTabs(selected)
+        case .open,.space:
+            if let target=tabs.first(where:{$0.id == choice.value.lead}) ?? tabs.first {
+                choice.clear()
+                app.activate(target)
+            }
+        default: return FileTargets(tabs.map(\.url)).perform(action,in:app)
+        }
+        return true
+    }
     var body:some View {
         GeometryReader { geo in
             let hidden=app.tabGroups.filter(\.folded).reduce(0){$0+$1.members.count}
@@ -184,7 +201,12 @@ struct TabStrip: View {
                             .motion(Motion.fold,value:app.docs.map(\.id))
                             .motion(Motion.fold,value:app.tabGroups)
                     }
+                    .listKeys(choice,order:entries.compactMap{$0.tab?.id},horizontal:true,action:act)
+                    .onChange(of:choice.value.lead) { _,id in
+                        if overflow,let id {scroll.scrollTo(id)}
+                    }
                     .onChange(of:app.active?.id,initial:true) {
+                        if choice.value.lead != app.active?.id {choice.clear()}
                         withAnimation(Motion.ease(Motion.tab,reduce:reduce)) {reveal(in:scroll)}
                     }
                     .onChange(of:move?.target) {
@@ -209,7 +231,9 @@ struct TabStrip: View {
             }.frame(height:height)
                 .motion(Motion.tab,value:overflow)
         }.frame(height:height)
-            .popover(item:$draft,arrowEdge:.bottom) { value in GroupEditor(app:app,draft:value) }
+            .popover(item:$draft,arrowEdge:.bottom) { value in
+                GroupEditor(app:app,draft:value).focusEffectDisabled()
+            }
     }
 }
 
@@ -219,13 +243,17 @@ struct TabTitle: View {
     let indicator:Namespace.ID
     let width:CGFloat
     @Binding var draft:GroupDraft?
+    @ObservedObject var choice:ListChoice<UUID>
     @Environment(\.colorScheme) private var scheme
     @State private var hover = false
     @State private var closeHover = false
 
     private var current:Bool { app.active === doc }
+    private var picked:Bool {choice.includes(doc.id,fallback:current)}
+    private var showPick:Bool {picked && (!current || choice.value.members.count>1)}
     private var ink:Color {app.prefs.color("ink",scheme)}
     private var text:Color {
+        if showPick {return Brand.accent}
         if current {return ink}
         return ink.opacity(hover ? 1 : 0.8)
     }
@@ -237,14 +265,16 @@ struct TabTitle: View {
         if current {
             Leaf().fill(app.prefs.color("bg",scheme)).padding(.horizontal,2)
                 .matchedGeometryEffect(id:"leaf",in:indicator)
-        } else if hover {
-            RoundedRectangle(cornerRadius:9).fill(ink.opacity(0.055)).padding(.horizontal,3).padding(.bottom,3)
+        }
+        if showPick || (hover && !current) {
+            RoundedRectangle(cornerRadius:9).fill(showPick ? Brand.accent.opacity(0.125) : ink.opacity(0.055))
+                .padding(.horizontal,current ? 5:3).padding(.vertical,3)
         }
     }
     var body:some View {
         ZStack(alignment:.trailing) {
             Button {
-                if !current {app.activate(doc)}
+                if choice.click(doc.id,current:app.active?.id), !current {app.activate(doc)}
             } label:{
                 Text(app.tabTitle(doc))
                     .font(.system(size:13,weight:current ? .semibold:.regular))
@@ -255,21 +285,25 @@ struct TabTitle: View {
                     .contentShape(Rectangle())
             }.buttonStyle(.plain)
                 .accessibilityLabel(app.tabTitle(doc)+"，标签页")
-                .accessibilityAddTraits(current ? .isSelected:[]).accessibilityValue(doc.saveStatus)
-            if doc.hasEdits || current {
-                Image(systemName:doc.needsAttention ? "exclamationmark.triangle.fill" : (doc.hasEdits ? "circle.fill" : "bookmark.fill"))
+                .listRowID("tab."+doc.id.uuidString)
+                .accessibilityAddTraits(picked ? .isSelected:[]).accessibilityValue(doc.saveStatus)
+            if doc.hasEdits || current || showPick {
+                Image(systemName:doc.needsAttention ? "exclamationmark.triangle.fill" : (doc.hasEdits ? "circle.fill" : showPick ? "checkmark.circle.fill" : "bookmark.fill"))
                     .font(.system(size:doc.hasEdits && !doc.needsAttention ? 7:11,weight:.medium))
                     .foregroundStyle(doc.needsAttention ? app.prefs.color("warning",scheme):Brand.accent)
                     .frame(width:28).padding(.leading,5).frame(maxWidth:.infinity,alignment:.leading)
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
-            Button {app.close(doc)} label:{
+            Button {
+                if !choice.selectIfModified(doc.id,current:app.active?.id) {app.close(doc)}
+            } label:{
                 Image(systemName:"xmark").font(.system(size:10,weight:.semibold))
                     .foregroundStyle(text.opacity(closeHover ? 1:0.64))
                     .frame(width:18,height:18)
                     .background(closeHover ? text.opacity(0.12) : .clear,in:Circle())
                     .frame(width:26,height:30).contentShape(Rectangle())
             }.buttonStyle(.plain).help("关闭「\(app.tabTitle(doc))」").accessibilityLabel("关闭「\(app.tabTitle(doc))」")
+                .listRowID("tab.close."+doc.id.uuidString)
                 .padding(.trailing,5).onHover{closeHover = $0}
                 .opacity(current || hover ? 1:0)
                 .allowsHitTesting(current || hover)
@@ -282,17 +316,25 @@ struct TabTitle: View {
         }
         .contentShape(Rectangle()).onHover{hover = $0}
         .motion(Motion.hover,value:hover)
+        .motion(Motion.hover,value:showPick)
         .motion(Motion.hover,value:doc.hasEdits)
         .motion(Motion.hover,value:doc.needsAttention)
         .help(doc.url.displayPath)
         .contextMenu {
-            GroupMenu(app:app,id:doc.id,draft:$draft)
+            let ids=choice.targets(doc.id)
+            let selected=Set(ids)
+            GroupMenu(app:app,id:doc.id,tabs:ids,draft:$draft)
             Divider()
-            Button("关闭标签页",systemImage:"xmark"){app.close(doc)}
-            Button("关闭其他标签页"){ for d in app.docs where d !== doc {app.close(d)} }
+            Button(ids.count>1 ? "关闭所选的 \(ids.count) 个标签页":"关闭标签页",systemImage:"xmark"){
+                app.closeTabs(selected)
+            }
+            Button("关闭其他标签页"){app.closeTabs(Set(app.docs.map(\.id)).subtracting(selected))}
+                .disabled(selected.count==app.docs.count)
             if !app.closedTabs.isEmpty { Button("恢复关闭的标签页"){app.reopenTab()} }
             Divider()
-            FileMenu(app:app,url:doc.url)
+            if ids.count>1 {
+                FileSelectionMenu(app:app,targets:FileTargets(app.docs.filter{selected.contains($0.id)}.map(\.url)),allowOpen:false)
+            } else {FileMenu(app:app,url:doc.url)}
         }
     }
 }

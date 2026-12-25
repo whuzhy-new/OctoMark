@@ -18,6 +18,7 @@ struct GroupDraft:Identifiable {
     let creating:Bool
     var name:String
     var tint:Int
+    var tabs:[UUID] = []
 }
 
 struct GroupEditor:View {
@@ -29,7 +30,7 @@ struct GroupEditor:View {
     private func confirm() {
         guard !name.isEmpty else {return}
         if draft.creating {
-            app.createGroup(for:draft.id,name:name,tint:draft.tint)
+            app.createGroup(for:draft.tabs.isEmpty ? [draft.id]:draft.tabs,name:name,tint:draft.tint)
         } else {
             app.editGroup(draft.id,name:name,tint:draft.tint)
         }
@@ -63,27 +64,29 @@ struct GroupEditor:View {
 struct GroupMenu:View {
     @ObservedObject var app:Workspace
     let id:UUID
+    let tabs:[UUID]
     @Binding var draft:GroupDraft?
     var body:some View {
-        Menu("将标签页添加到分组",systemImage:"rectangle.3.group") {
+        Menu(tabs.count>1 ? "将 \(tabs.count) 个标签页添加到分组":"将标签页添加到分组",systemImage:"rectangle.3.group") {
             Button("新建分组…",systemImage:"plus") {
                 let n=app.tabGroups.count
                 var number=n+1
                 while app.tabGroups.contains(where:{$0.name=="分组 \(number)"}) {number+=1}
-                draft=GroupDraft(id:id,creating:true,name:"分组 \(number)",tint:n % palette.count)
+                draft=GroupDraft(id:id,creating:true,name:"分组 \(number)",tint:n % palette.count,tabs:tabs)
             }
             if !app.tabGroups.isEmpty {Divider()}
             ForEach(app.tabGroups) { group in
+                let included=tabs.allSatisfy(group.members.contains)
                 Button {
-                    app.placeTab(id,relativeTo:group.id,at:.inside)
+                    app.placeTab(id,relativeTo:group.id,at:.inside,selection:tabs)
                 } label:{
-                    Label(group.name,systemImage:group.members.contains(id) ? "checkmark":"circle.fill")
+                    Label(group.name,systemImage:included ? "checkmark":"circle.fill")
                         .foregroundStyle(group.color)
-                }.disabled(group.members.contains(id))
+                }.disabled(included)
             }
         }
-        if app.group(of:id) != nil {
-            Button("从分组中移除",systemImage:"rectangle.portrait.and.arrow.right") {app.removeFromGroup(id)}
+        if tabs.contains(where:{app.group(of:$0) != nil}) {
+            Button("从分组中移除",systemImage:"rectangle.portrait.and.arrow.right") {app.removeFromGroups(tabs)}
         }
     }
 }
