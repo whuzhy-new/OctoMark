@@ -99,6 +99,22 @@ struct CoreTest {
         try check(selection == NSRange(location:1,length:2),"防止拆开代理对")
         try check(MarkdownEdit.continuation(text:"```\n- code",selection:.init(location:10,length:0))==nil,"代码中输入列表标记保持原样")
         try check(MarkdownEdit.continuation(text:"19) text",selection:.init(location:8,length:0))?.value=="\n20) ","自动续写编号")
+        for (input,expected) in [
+            ("- ▏甲","▏甲"),("1. 甲\n2. ▏**乙**\n3. 丙","1. 甲\n\n▏**乙**\n\n3. 丙"),
+            ("* [x] ▏任务","▏任务"),("19) ▏内容","▏内容"),("- 父\n  - ▏子","- 父\n\n  ▏子"),
+            ("> - 甲\n> - ▏乙","> - 甲\n>\n> ▏乙"),("- 甲🐙\n- ▏","- 甲🐙\n\n▏")
+        ] {
+            let source = input.replacingOccurrences(of:"▏",with:"")
+            let at = (input as NSString).range(of:"▏").location
+            let edit = MarkdownEdit.removeListMarker(text:source,selection:NSRange(location:at,length:0))
+            try check(edit?.applying(source)==expected.replacingOccurrences(of:"▏",with:"")
+                      && edit?.selection.location==(expected as NSString).range(of:"▏").location,"列表退格只去掉标记 "+input)
+        }
+        for text in ["- 甲","1. 甲乙","~~~md\n- ","    - ","> ","# ","- [x] 任务"] {
+            let at = text=="- [x] 任务" ? 2 : text.utf16.count
+            try check(MarkdownEdit.removeListMarker(text:text,selection:.init(location:at,length:0))==nil,"非列表文字起点保持默认退格 "+text)
+        }
+        try check(MarkdownEdit.removeListMarker(text:"- 甲",selection:.init(location:2,length:1))==nil,"有选区时优先删除选区")
         try check(changed("",.table(2,3)).contains("| 列 1 | 列 2 | 列 3 |"),"生成三列表格")
         try check(changed("```\n~~~",.codeBlock).hasPrefix("````\n"),"代码中包含围栏时加长定界符")
         try check(MarkdownEdit.matches("A b a b","a",exact:false).count==2,"不区分大小写查找")

@@ -276,6 +276,11 @@ final class EditorBridge: NSObject,NSTextViewDelegate {
     }
     func textView(_ textView:NSTextView,doCommandBy command:Selector) -> Bool {
         guard !textView.hasMarkedText() else { return false }
+        if command == #selector(NSResponder.deleteBackward(_:)),view.selectedRanges.count==1,
+           let edit = MarkdownEdit.removeListMarker(text:view.string,selection:view.selectedRange()) {
+            apply(edit)
+            return true
+        }
         if command == #selector(NSResponder.insertNewline(_:)),prefs.smartLists,
            let edit = MarkdownEdit.continuation(text:view.string,selection:view.selectedRange()) {
             apply(edit)

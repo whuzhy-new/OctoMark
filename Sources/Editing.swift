@@ -130,6 +130,39 @@ enum MarkdownEdit {
         return blocks.content(row[...]) == nil
     }
 
+    // Match the whole marker, never just the space before a task box.
+    private static let itemStart = try! NSRegularExpression(pattern:#"^((?:[ \t]*>[ \t]?)*)([ \t]*)(?:[-+*]|[0-9]{1,9}[.)])[ \t]+(?:\[[ xX]\](?:[ \t]+|$))?"#)
+    static func removeListMarker(text:String,selection:NSRange) -> TextEdit? {
+        let source = text as NSString, at = selection.location
+        guard selection.length==0, at>0, at<=source.length,
+              [9,32,93].contains(source.character(at:at-1)) else {return nil}
+        var start=0,end=0,bodyEnd=0
+        source.getLineStart(&start,end:&end,contentsEnd:&bodyEnd,for:selection)
+        let range = NSRange(location:start,length:bodyEnd-start)
+        let row = source.substring(with:range)
+        guard let match = itemStart.firstMatch(in:row,range:NSRange(location:0,length:range.length)),
+              start+match.range.length==at, !insideFence(source,before:start) else {return nil}
+        // Blank boundaries prevent lazy continuation into a previous item
+        // and let a following ordered list start above 1.
+        let quote = (row as NSString).substring(with:match.range(at:1))
+        let indent = (row as NSString).substring(with:match.range(at:2))
+        let blank = quote.trimmingCharacters(in:.whitespaces)
+        var prefix = quote+indent
+        if start>0 {
+            let previous = source.lineRange(for:NSRange(location:start-1,length:0))
+            let above = source.substring(with:previous).trimmingCharacters(in:.whitespacesAndNewlines)
+            if !above.isEmpty && above != blank {prefix = blank+"\n"+prefix}
+        }
+        var replacement = prefix+source.substring(with:NSRange(location:at,length:bodyEnd-at))
+        if end<source.length {
+            let next = source.lineRange(for:NSRange(location:end,length:0))
+            if itemStart.firstMatch(in:source.substring(with:next),range:NSRange(location:0,length:next.length)) != nil {
+                replacement += "\n"+blank
+            }
+        }
+        return TextEdit(range:range,value:replacement,selection:NSRange(location:start+prefix.utf16.count,length:0))
+    }
+
     static let listPattern = try! NSRegularExpression(pattern:#"^([ \t]*)([-+*]|([0-9]{1,9})([.)])|>)[ \t]+(\[[ xX]\][ \t]+)?(.*)$"#)
     static func continuation(text: String, selection: NSRange) -> TextEdit? {
         let s = text as NSString
