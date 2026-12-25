@@ -286,8 +286,12 @@ final class EditorBridge: NSObject,NSTextViewDelegate {
             apply(edit)
             return true
         }
-        if command == #selector(NSResponder.insertTab(_:)) {
-            apply(.literal("    ",range:view.selectedRange()))
+        let back = command == #selector(NSResponder.insertBacktab(_:))
+        if back || command == #selector(NSResponder.insertTab(_:)) {
+            if view.selectedRanges.count == 1,
+               let edit = SourceIndent.change(view.string,selection:view.selectedRange(),back:back) {
+                apply(edit)
+            }
             return true
         }
         if command == #selector(NSResponder.cancelOperation(_:)) {

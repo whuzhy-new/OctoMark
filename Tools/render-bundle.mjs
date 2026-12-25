@@ -7,6 +7,8 @@ fs.mkdirSync(out,{recursive:true});
 const info = await build({entryPoints:['Renderer/Document.js'],bundle:true,minify:true,
   target:['safari18'],outfile:out+'/document.js',legalComments:'none',metafile:true,
   define:{'process.env.NODE_ENV':'"production"'}});
+await build({entryPoints:['Renderer/SourceIndent.js'],bundle:true,minify:true,
+  target:['safari18'],format:'iife',globalName:'OctoIndent',outfile:out+'/indent.js',legalComments:'none'});
 const math = fs.readFileSync('node_modules/katex/dist/katex.min.css','utf8')
   .replaceAll(/src:url\((fonts\/[^)]+\.woff2)\)[^;}]+/g,(_,f)=>'src:url(data:font/woff2;base64,' + fs.readFileSync(path.join('node_modules/katex/dist',f)).toString('base64') + ') format("woff2")')
   .replace(/\/\*# sourceMappingURL=[^*]+\*\//g,'');

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {edit as sourceIndent} from '../Renderer/SourceIndent.js'
 import {render,compatible} from '../Renderer/Markdown.js'
 import {plain,tags,toggled,encode,inserted,serialize} from '../Renderer/ReadingModel.js'
 
@@ -49,3 +50,20 @@ for(const source of combinations){
 assert.equal(accepted,294)
 assert.equal(declined,18)
 console.log('混合样式检查通过，其中 '+accepted+' 种正常应用，'+declined+' 种受保护')
+
+// Check the exact UTF-16 delta the native text view applies to its selection.
+for(const [source,selected,expected] of [
+  ['1. 甲\n2. 乙\n3. 丙\n4. 丁','乙\n3. 丙','1. 甲\n   1. 乙\n   2. 丙\n2. 丁'],
+  ['首行\n第二行\n末行','首行\n第二行\n','    首行\n    第二行\n末行'],
+  ['~~~md\n- 示例\n- 代码\n~~~','代码','~~~md\n- 示例\n    - 代码\n~~~'],
+  ['- 父\n- 子📎项\n  - [x] 已选','📎','- 父\n  - 子📎项\n    - [x] 已选']
+]){
+  const at=source.indexOf(selected)
+  const apply=(text,e)=>text.slice(0,e.start)+e.value+text.slice(e.end)
+  const forward=sourceIndent(source,at,at+selected.length,false)
+  assert.equal(apply(source,forward),expected)
+  const back=sourceIndent(expected,forward.anchor,forward.head,true)
+  assert.equal(apply(expected,back),source)
+  assert.deepEqual([back.anchor,back.head],[at,at+selected.length])
+}
+console.log('源码 Tab 和 Shift+Tab 选区、代码、编号与任务缩进通过')
