@@ -129,12 +129,12 @@ export function mapReading(state){
     }
     for(let i=0;i<token.children.length;i++){
       const t=token.children[i]
-      if(t.type==='text' || t.type==='text_special'){
+      if(t.type==='text' || t.type==='text_special' || t.type==='cell_break'){
         const spelling=t.type==='text'?t.content:t.markup
         const value=visible(t,marks)
         if(storing && base>=0 && value){
           const offset=table?original(raw.slice(begin,pos)).length:pos-begin
-          pieces.push({text:value,marks:marks.slice(),offset,escape:t.type==='text_special'?spelling:null})
+          pieces.push({text:value,marks:marks.slice(),offset,escape:t.type==='text'?null:spelling})
         }
         consume(spelling)
         result.push(t)

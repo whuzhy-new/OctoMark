@@ -73,6 +73,35 @@ for(const engine of engines){
       return {links:[...saved.querySelectorAll('a')].map(a=>decodeURIComponent(a.getAttribute('href'))),tasks:document.querySelectorAll('li.task input').length}
     },options)
     assert.deepEqual(links,{links:['路径/主题.md#同页标题','#同页标题','主题.md#hello-world'],tasks:1})
+    const grid=[
+      '| 系统<br>版本 | 说明 |','|---|---|',
+      '| • **标识**：`ID`<br>• **平台**：iOS<BR/>• 工具<br />• SDK<br><br>结束 | `<br>` \\<br> &lt;br&gt; <br onclick="x()"> <script>x()</script> |',
+      '| **甲<br>乙** | [文档](https://example.com)<br>尾行 |','','表格外<br>保持原样'
+    ].join('\n')
+    for(const mode of [{editable:true},{compact:true,editable:true},{editable:false,breaks:true}]){
+      const check=await page.evaluate(async({grid,opts})=>{
+        paperAPI.load(grid,opts,{line:0,progress:0,fraction:0},3)
+        const first=document.querySelector('td'),literal=first.nextElementSibling
+        const saved=new DOMParser().parseFromString(paperAPI.exportBody(),'text/html')
+        const lines=first.innerText, title=document.querySelector('th').innerText
+        const before=first.offsetHeight
+        await paperAPI.pageLayout(1008)
+        return {lines,title,literal:literal.innerText,outside:document.querySelector('p').innerText,
+          breaks:saved.querySelectorAll('table br').length,bold:saved.querySelectorAll('strong br').length,
+          unsafe:saved.querySelectorAll('script,[onclick],[data-write]').length,
+          printed:first.offsetHeight>=before && first.offsetHeight>5*parseFloat(getComputedStyle(first).lineHeight)}
+      },{grid,opts:{...options,...mode}})
+      assert.deepEqual(check,{lines:'• 标识：ID\n• 平台：iOS\n• 工具\n• SDK\n\n结束',title:'系统\n版本',
+        literal:'<br> <br> <br> <br onclick="x()"> <script>x()</script>',outside:'表格外<br>保持原样',
+        breaks:8,bold:1,unsafe:0,printed:true})
+    }
+    await page.setViewportSize({width:380,height:660})
+    const fit=await page.evaluate(opts=>{
+      const row='| 左 | 右 |\n|---|---|\n| `'+'id'.repeat(80)+'` | '+'abc'.repeat(60)+' |'
+      paperAPI.load(row,opts,{line:0,progress:0,fraction:0},4)
+      return [...document.querySelectorAll('.table-wrap,td,td code')].every(el=>el.scrollWidth<=el.clientWidth+1)
+    },options)
+    assert.equal(fit,true,'窄栏中的长标识与无空格文本应在单元格内折行')
     assert.deepEqual(requests,[])
     assert.deepEqual(errors,[])
     clearTimeout(timeout)

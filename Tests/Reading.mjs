@@ -113,7 +113,7 @@ for(const engine of engines){
         assert.equal(current.visible.replace(/\n+/g,'/'),c.visible,'编辑时显示')
         await load(current.source)
         const again=await inspect()
-        assert.equal(again.visible,c.visible,'重排显示')
+        assert.equal(again.visible.replace(/\n+/g,'/'),c.visible,'重排显示')
         assert.equal(again.bold,c.bold,'重排粗体')
         passed++
       }catch(error){
@@ -125,6 +125,33 @@ for(const engine of engines){
     const ready=async(text,at)=>{
       await load(text);await choose(0,[at,at])
     }
+    const grid=cell=>'| 左 | 右 |\n|---|---|\n| '+cell+' | 不变 |'
+    for(const key of ['Enter','Shift+Enter']){
+      await load(grid('**甲乙**'))
+      await choose(2,[1,1])
+      await step({key})
+      await step('新')
+      assert.equal((await inspect()).source,grid('**甲**<br>新**乙**'))
+      assert.equal(await page.locator('td').first().innerText(),'甲\n新乙')
+      assert.equal(await page.locator('tbody tr').count(),1)
+      await load(grid('甲<BR />乙'))
+      await choose(2,[2,2])
+      await step({ime:'中'})
+      assert.equal((await inspect()).source,grid('甲<BR />中乙'))
+      await step(erase)
+      await step(erase)
+      assert.equal((await inspect()).source,grid('甲乙'))
+    }
+    await load(grid('甲'))
+    await choose(2,[1,1])
+    await step({paste:'\r\n乙|丙\r\n\r丁'})
+    assert.equal((await inspect()).source,grid('甲<br>乙\\|丙<br><br>丁'))
+    assert.equal(await page.locator('td').first().innerText(),'甲\n乙|丙\n\n丁')
+    await load((await inspect()).source)
+    await choose(3,[2,2])
+    await step('。')
+    assert.equal((await inspect()).source,grid('甲<br>乙\\|丙<br><br>丁').replace('不变','不变。'))
+    console.log(engine.name,'通过表格换行、格式、组字、退格和粘贴检查')
     const shortcuts=[
       ...Array.from({length:6},(_,i)=>['#'.repeat(i+1)+' ','h'+(i+1)]),
       ['- ','ul li'],['+ ','ul li'],['* ','ul li'],['1. ','ol li'],['2) ','ol li'],

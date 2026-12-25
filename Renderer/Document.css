@@ -124,8 +124,10 @@ mark{border-radius:.14em; color:inherit;background:color-mix(in srgb,var(--marke
 mark.current{outline:2px solid var(--primary)}
 .table-wrap,.diagram,.equation{margin:1.2em 0;overflow:auto}
 .table-wrap{border:var(--rule);border-radius:var(--radius)}
-table {border-spacing:0;width:100%;font-size:.9em;line-height:1.68;font-variant-numeric:tabular-nums;overflow-wrap:normal;word-break:normal}
+table {border-spacing:0;width:100%;font-size:.9em;line-height:1.68;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;word-break:normal}
 th,td{padding:.66em 1em;min-width:5.3em;text-align:left;vertical-align:top}
+/* Keep short IDs together. Long, unbroken values still fit the column. */
+table code{display:inline-block;max-width:100%;vertical-align:top}
 th{background:var(--panel);font-weight:620}
 td{border-top:var(--rule)}
 td+td,th+th{border-left:var(--rule)}

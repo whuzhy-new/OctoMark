@@ -313,7 +313,17 @@ function search(query,matchCase,delta){
 
 function exportBody(){
   const clone=article.cloneNode(true)
-  for(const el of clone.querySelectorAll('.code-actions,button'))el.remove()
+  for(const el of clone.querySelectorAll('.code-actions,button,[data-cell-end]'))el.remove()
+  // Removing the editing spans also removes their pre-wrap style.
+  for(const span of clone.querySelectorAll('table span[data-write]')){
+    const walker=document.createTreeWalker(span,NodeFilter.SHOW_TEXT)
+    const nodes=[]
+    while(walker.nextNode())if(walker.currentNode.data.includes('\n'))nodes.push(walker.currentNode)
+    for(const node of nodes){
+      const lines=node.data.split('\n')
+      node.replaceWith(...lines.flatMap((line,i)=>i?[document.createElement('br'),line]:[line]))
+    }
+  }
   for(const el of clone.querySelectorAll('.search-hit,span[data-write]'))el.replaceWith(...el.childNodes)
   for(const el of clone.querySelectorAll('code[data-write]')){
     el.querySelector('br')?.remove()

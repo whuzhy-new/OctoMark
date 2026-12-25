@@ -45,6 +45,15 @@ function enable(el,id,code=false){
   }
 }
 
+// In a pre-wrapped editing host each break occupies one UTF-16 position.
+// A trailing break needs a second, non-text anchor for the empty last line.
+function cellEnd(el){
+  if(el.textContent.endsWith('\n') && !el.nextSibling){
+    const anchor=document.createElement('br')
+    anchor.dataset.cellEnd=''
+    el.append(anchor)
+  }
+}
 function draw(el,chars,start,end,highlight){
   if(highlight){
     const text=plain(chars)
@@ -65,6 +74,7 @@ function draw(el,chars,start,end,highlight){
   }
   if(!chars.length)fragment.append(document.createElement('br'))
   el.replaceChildren(fragment)
+  if(el.closest('th,td'))cellEnd(el)
   if(start!=null)setSelection(el,start,end)
 }
 
@@ -189,13 +199,14 @@ export function readingEditor(article,send,onChange,compatible,typeset){
       const indent=before.slice(before.lastIndexOf('\n')+1).match(/^[ \t]*/)[0]
       return replace(ctx,'\n'+indent,false)
     }
+    if(run.table)return replace(ctx,'\n',false)
     if(!soft){
       const change=blockEnd(ctx,active)
       if(change)return structural(ctx,change.raw,change.at)
     }
     const el=active,block=el.parentElement
     const item=el.closest('li')
-    if(run.table || !block.matches('p,h1,h2,h3,h4,h5,h6,li')){
+    if(!block.matches('p,h1,h2,h3,h4,h5,h6,li')){
       send('readUnsupported',{version})
       return
     }
@@ -292,7 +303,6 @@ export function readingEditor(article,send,onChange,compatible,typeset){
   function replace(ctx,value,typing=true,typed=typing){
     const {run,start,end,marks}=ctx
     value=value.replace(/\r\n?/g,'\n').replace(/\0/g,'')
-    if(run.table)value=value.replace(/\n/g,' ')
     if(value && !run.code && !run.table && !marks.length){
       const md=markdownInput(ctx,active,value,typed)
       if(md?.structural)return structural(ctx,md.raw,md.at)
@@ -549,7 +559,14 @@ export function readingEditor(article,send,onChange,compatible,typeset){
     let previous
     for(const el of article.querySelectorAll('[data-write]')){
       const run=runs[+el.dataset.write]
-      if(!run || el.querySelector('a,button,input,img') || el.textContent!==run.text)continue
+      if(!run || el.querySelector('a,button,input,img'))continue
+      if(run.table){
+        for(const br of el.querySelectorAll('br'))br.replaceWith('\n')
+        el.normalize()
+        cellEnd(el)
+        el.setAttribute('aria-multiline','true')
+      }
+      if(el.textContent!==run.text)continue
       enable(el,+el.dataset.write,run.code)
       if(run.code && (!run.text || run.text.endsWith('\n')))el.append(document.createElement('br'))
       // A Markdown break is one editing boundary, including its two spaces

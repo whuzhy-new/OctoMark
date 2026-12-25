@@ -182,6 +182,28 @@ md.core.ruler.after('inline','measure',(state)=>{
   }
 })
 
+// Split only unescaped text in table cells before Markdown-it merges entities
+// and escapes into it. Raw HTML stays disabled, including attributes on <br>.
+md.core.ruler.before('text_join','cell_breaks',state=>{
+  for(const [i,t] of state.tokens.entries()){
+    if(t.type!=='inline' || !t.content.includes('<'))continue
+    if(!(state.inlineMode && state.env.cell) && !['td_open','th_open'].includes(state.tokens[i-1]?.type))continue
+    t.children=t.children.flatMap(part=>{
+      if(part.type!=='text' || !part.content.includes('<'))return part
+      const parts=part.content.split(/(<br[ \t]*\/?>)/i)
+      if(parts.length===1)return part
+      return parts.flatMap((value,j)=>{
+        if(!value)return []
+        if(j%2===0)return {...part,content:value}
+        const br=new state.Token('cell_break','br',0)
+        br.markup=value
+        br.content='\n'
+        return br
+      })
+    })
+  }
+})
+
 md.core.ruler.before('text_join','reading_map',mapReading)
 
 md.renderer.rules.task=(tokens,i)=>{
@@ -195,14 +217,15 @@ md.renderer.rules.alert_label=(tokens,i)=>'<strong class="alert-label">'+esc(tok
 export function compatible(raw,chars){
   if(!/[*_~=]/.test(raw))return true
   const expected=plain(chars)
+  const cell=chars.some(c=>c.ch==='\n' && c.raw.startsWith('<'))
   let offset=0
   for(const line of raw.split('\n')){
     const stack=[]
-    for(const token of md.parseInline(line,{})[0].children){
+    for(const token of md.parseInline(line,{cell})[0].children){
       if(token.nesting && tags[token.markup]){
         if(token.nesting>0)stack.push(tags[token.markup])
         else stack.pop()
-      }else if(token.type==='text'){
+      }else if(token.type==='text' || token.type==='cell_break'){
         if(!expected.startsWith(token.content,offset))return false
         for(let i=0;i<token.content.length;i++){
           const c=chars[offset++]

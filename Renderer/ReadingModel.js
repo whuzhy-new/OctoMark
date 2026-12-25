@@ -33,7 +33,7 @@ export function inserted(value,marks,table=false){
     if(item.ch==='\n')item.marks=[]
     // Literal input must not become a delimiter, link, formula or table boundary.
     if(/[\\*_\x60~=[\]<>!$#|&]/.test(item.ch))item.raw='\\'+item.ch
-    if(table && item.ch==='\n')item.raw=' '
+    if(table && item.ch==='\n')item.raw='<br>'
   }
   return chars
 }
