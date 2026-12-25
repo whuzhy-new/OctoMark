@@ -13,7 +13,7 @@ assert.equal(new Set(catalog.map(style=>style.title)).size,21)
 const value=[
   '# 阅读与排版 Typography','','参考 [链接](#笔记) 和 `Markdown`。','','## 笔记','',
   '> 引用文字和 [出处](#笔记)','','> [!NOTE]','> 阅读提示','','- [x] 已处理','- [ ] 草稿','',
-  '| 字段 | 值 |','|---|---|','| 内容 | 42 |','','```swift','let source = "Markdown"','```','',
+  '| 字段 | 值 |','|---|---:|','| 内容 | 42 |','','```swift','let source = "Markdown"','```','',
   ...Array.from({length:15},(_,i)=>'## 章节 '+i+'\n\n'+('章内文字。'.repeat(12))+'\n')
 ].join('\n')
 for(const engine of engines){
@@ -58,6 +58,8 @@ for(const engine of engines){
             const html=paperAPI.exportBody()
             const ratios=['p','a','blockquote:not(.alert) p','blockquote a','p code','th','th mark','figcaption','.hljs-keyword','.hljs-string','.copy'].map(s=>[s,contrast(s)])
             results.push({id,ratios,scroll:paperAPI.position().line,
+              alignment:['p','li','blockquote p','th','td','td:last-child'].map(s=>css(s).textAlign),
+              lastLine:css('p').textAlignLast,code:css('pre').textAlign,
               intact:first===el('h1')&&match===el('.search-hit')&&!!match&&!!el('.task input:checked'),
               exported:html.includes('data-style="'+id+'"')&&!/search-hit|contenteditable|data-write|<script/.test(html),
               overflow:document.documentElement.scrollWidth-innerWidth,
@@ -70,6 +72,9 @@ for(const engine of engines){
         assert.equal(new Set(results.map(r=>r.layout)).size,catalog.length,'All styles have distinct layouts')
         for(const result of results){
           const key=[engine.name,paper,compact,result.id].join('/')
+          assert.deepEqual(result.alignment,['justify','justify','justify','justify','justify','right'],key+' 默认两端对齐，保留指定列对齐')
+          assert.notEqual(result.lastLine,'justify',key+' 段末不拉伸')
+          assert.notEqual(result.code,'justify',key+' 代码不拉伸')
           assert.ok(result.intact&&result.exported,key+' DOM and export')
           assert.ok(result.overflow<=0,key+' overflow')
           assert.ok(Math.abs(result.scroll-38)<=1,key+' scroll '+result.scroll)

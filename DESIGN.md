@@ -44,6 +44,7 @@
 
 **纸色控制阅读背景，渲染风格控制文稿内部的层级、字体、间距和色彩。** 窗口、标签、大纲、工具栏与选择框沿用折页品牌。手动指定的正文字体优先于风格推荐字体。只切换风格时保留当前编辑节点、阅读位置和查找标记。
 
+- **正文对齐**　所有风格的段落、列表、引用和表格文字默认两端对齐。段末和手动换行前的末行自然收尾。表格优先使用 Markdown 指定的列对齐方式，标题与代码保留各自的排版。
 - **开发文档**　OpenAI 风格参考[开发者快速入门](https://developers.openai.com/api/docs/quickstart)的标题比例、下划线链接和浅灰代码块。GitHub 使用标题分隔线和交替行底色，Stripe 采用深色代码区。其余参考包括 [GitHub Docs](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax)、[Apple Developer](https://developer.apple.com/documentation/swiftui/)、[Stripe Docs](https://docs.stripe.com/get-started/api-request) 和 [Vercel Docs](https://vercel.com/docs/getting-started-with-vercel)。
 - **笔记与长文**　列表间距、任务勾选框和引用线区分笔记风格。典藏采用宋体和段首缩进，论文使用三线表，研报使用反色表头。反色区域内的选区和查找命中单独检查文字对比度。
 - **选择器**　工具栏和外观设置复用同一个三列[风格选择器](Sources/ReadingStyles.swift)。缩略图由 WebKit 排版固定样文后生成，随纸色切换。选中项同时显示朱砂边框和勾号。方向键只移动焦点，点击、回车或空格才应用风格。

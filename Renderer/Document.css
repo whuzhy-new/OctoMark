@@ -87,6 +87,10 @@ h5{font-size:1em}
 h6{font-size:.93em;color:var(--muted)}
 p{margin:.75em 0}
 p,li{line-break:strict}
+/* Let the last line and explicit breaks finish naturally. Markdown column
+   alignment remains authoritative via inline styles on th and td. */
+p,li,th,td{text-align:justify}
+h1,h2,h3,h4,h5,h6,pre,code,figcaption{text-align:start}
 strong{font-weight:650}
 em{font-style:italic}
 a{color:var(--primary);text-decoration-line:underline;text-decoration-thickness:1px;text-underline-offset:.22em;text-decoration-color:color-mix(in srgb,var(--primary) 45%,transparent)}
@@ -125,7 +129,7 @@ mark.current{outline:2px solid var(--primary)}
 .table-wrap,.diagram,.equation{margin:1.2em 0;overflow:auto}
 .table-wrap{border:var(--rule);border-radius:var(--radius)}
 table {border-spacing:0;width:100%;font-size:.9em;line-height:1.68;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;word-break:normal}
-th,td{padding:.66em 1em;min-width:5.3em;text-align:left;vertical-align:top}
+th,td{padding:.66em 1em;min-width:5.3em;vertical-align:top}
 /* Keep short IDs together. Long, unbroken values still fit the column. */
 table code{display:inline-block;max-width:100%;vertical-align:top}
 th{background:var(--panel);font-weight:620}
