@@ -612,7 +612,7 @@ export function readingEditor(article,send,onChange,compatible,typeset,sourceTex
     return true
   }
   function pasteCells(cell,text,rows,cols,areas){
-    const source=clipboardRows(text)
+    const source=clipboardRows(text,cols===1?rows:0)
     const encode=value=>inserted(value,[],true).map(c=>c.raw).join('')
     if(areas){
       const data=(source??[[text.replace(/\r\n?/g,'\n').replaceAll('\0','')]]).map(line=>line.map(encode))

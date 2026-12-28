@@ -127,12 +127,13 @@ export function tableRange(article,editor){
     else if(range.axis)run(range.axis+'-delete')
     else run('cell-clear')
   }
+  function dimensions(){
+    if(!range.multi)return range
+    const columns=indices(range.areas,'col')
+    return {rows:indices(range.areas,'row').length,cols:columns.length,columns}
+  }
   function open(point,keyboard=false){
-    if(!range)return
-    const {areas,multi}=range
-    const columns=multi?indices(areas,'col'):null
-    menu.open(range.start,'range',point,keyboard,multi?
-      {rows:indices(areas,'row').length,cols:columns.length,columns}:range)
+    if(range)menu.open(range.start,'range',point,keyboard,dimensions())
   }
   function stop(event){
     event.preventDefault()
@@ -239,7 +240,8 @@ export function tableRange(article,editor){
     const text=e.clipboardData?.getData('text/plain')
     if(!text)return reset()
     stop(e)
-    const {start,rows,cols,areas,multi}=range
+    const {start,areas,multi}=range
+    const {rows,cols}=dimensions()
     reset()
     editor.paste(start,text,rows,cols,multi?areas:null)
   },true)

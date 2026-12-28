@@ -247,10 +247,13 @@ export function changeTable(source,parse,position,action,value){
 }
 
 // Spreadsheet clipboard text uses TSV with CSV-style quoting for embedded
-// newlines and tabs. A normal multiline paste stays in one Markdown cell.
-export function clipboardRows(text){
-  if(!text?.includes('\t'))return null
-  text=text.replace(/\r\n?/g,'\n').replaceAll('\0','').replace(/\n$/,'')
+// newlines and tabs. A column contains no tabs, so only interpret line
+// breaks as row separators when the destination is a matching column.
+export function clipboardRows(text,columnHeight=0){
+  if(!text || !text.includes('\t') && !(columnHeight>1 && /[\r\n]/.test(text)))return null
+  text=text.replace(/\r\n?/g,'\n').replaceAll('\0','')
+  const trailing=text.endsWith('\n')
+  if(trailing)text=text.slice(0,-1)
   const rows=[[]]
   let current='',quoted=false,closed=false,count=0
   for(let i=0;i<=text.length;i++){
@@ -270,5 +273,9 @@ export function clipboardRows(text){
     else if(!current && c==='"')quoted=true
     else current+=c
   }
-  return rows.some(row=>row.length>1)?rows:null
+  if(rows.some(row=>row.length>1))return rows
+  // A trailing newline can be a spreadsheet terminator or a final blank
+  // cell copied by OctoMark. Use the selected height to disambiguate.
+  if(trailing && rows.length===columnHeight-1 && rows.length<limit)rows.push([''])
+  return columnHeight>1 && rows.length===columnHeight?rows:null
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import MarkdownIt from 'markdown-it'
 import {tableEnd,tableEdit} from '../Renderer/SourceIndent.js'
-import {changeTable,emptyTable,tableAt} from '../Renderer/Table.js'
+import {changeTable,clipboardRows,emptyTable,tableAt} from '../Renderer/Table.js'
 import {combine,contains,indices} from '../Renderer/TableAreas.js'
 
 const md=new MarkdownIt()
@@ -80,6 +80,12 @@ const whitespace='甲|乙\n  ---|---\n丙|丁\n  戊|己'
 assert.equal(apply(whitespace,'align-right',null,0).text,'甲|乙\n  |---:|---|\n丙|丁\n  戊|己')
 assert.equal(apply('- | 班级 |\n  | --- |','row-duplicate',null,0).text,'- | 班级 |\n  | --- |\n  | 班级 |')
 const pasted=apply(source,'paste',[['新','右','多一列'],['下','再下','末'],['又一行']])
+assert.equal(clipboardRows('甲\n乙'),null)
+assert.equal(clipboardRows('甲\n乙',3),null)
+assert.deepEqual(clipboardRows('甲\n乙\n',2),[['甲'],['乙']])
+assert.deepEqual(clipboardRows('甲\n乙\n',3),[['甲'],['乙'],['']])
+assert.deepEqual(clipboardRows('"甲""乙\n丙"\r\n丁',2),[['甲"乙\n丙'],['丁']])
+assert.deepEqual(clipboardRows('甲\t乙\n丙\t丁\n'),[['甲','乙'],['丙','丁']])
 assert.ok(pasted.text.includes('| **Poem**<br>诗 | 新 | 右 | 多一列 |'))
 assert.ok(pasted.text.includes('| :---- | :-: | ---: | --- |'))
 assert.ok(pasted.text.includes('|  | 又一行 |  |  |'))
