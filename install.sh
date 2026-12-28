@@ -7,7 +7,7 @@ umask 077
 readonly releases=https://github.com/whuzhy-new/OctoMark/releases
 readonly public_key='WzLSAP/JZb4kqruoFpfIdQc/hjcfdsO1JNIFTmfIdtQ='
 # Digest of the verified SHA256SUMS for Macs without a Swift toolchain.
-readonly pinned_sums=567f1dba4041d0ae9c25cef646db9241c011f83269d1ecad78098c8e63af10e6
+readonly pinned_sums=cdb0438ab3743e0f4750eaacb0bf4312f3f29e61afed8e80143742f058903afe
 
 fail() { printf '安装已停止。%s\n' "$*" >&2; exit 1; }
 usage() {
