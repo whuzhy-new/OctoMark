@@ -122,6 +122,8 @@ struct CoreTest {
         }
         try check(MarkdownEdit.removeListMarker(text:"- 甲",selection:.init(location:2,length:1))==nil,"有选区时优先删除选区")
         try check(changed("",.table(2,3)).contains("| 列 1 | 列 2 | 列 3 |"),"生成三列表格")
+        try check(changed("",.table(2,3)).split(separator:"\n").count==3,"表格行数包含表头，不含分隔线")
+        try check(changed("",.table(1,1)).trimmingCharacters(in:.newlines)=="| 列 1 |\n| --- |","允许只有表头的单列表格")
         try check(changed("```\n~~~",.codeBlock).hasPrefix("````\n"),"代码中包含围栏时加长定界符")
         try check(MarkdownEdit.matches("A b a b","a",exact:false).count==2,"不区分大小写查找")
         let destination = root.appendingPathComponent("另存")

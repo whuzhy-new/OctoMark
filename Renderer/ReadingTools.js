@@ -32,9 +32,14 @@ export function readingTools(article,editor){
   handle.className='block-handle'
   handle.hidden=popup.hidden=true
   document.body.append(handle,popup)
-  let hovered=null,mode='',index=0,query='',trigger=0,dragging=false,dismissed=false
+  let hovered=null,mode='',index=0,query='',trigger=0,dragging=false,dismissed=false,gridKey
+  function resetGrid(){
+    gridKey=null
+    popup.classList.remove('table-size')
+  }
   const hide=()=>{
     if(mode==='inline')editor.anchor(null)
+    resetGrid()
     popup.hidden=true;mode='';trigger=0;query='';index=0
   }
   const drag=readingDrag(article,handle,editor,()=>hovered,hideHandle)
@@ -62,7 +67,55 @@ export function readingTools(article,editor){
       }
     }
   }
+  function sizes(rect,back){
+    const count=trigger
+    let rows=3,cols=3
+    const title=button('选择表格大小','返回插入菜单')
+    const label=document.createElement('output')
+    label.setAttribute('aria-live','polite')
+    title.onclick=back
+    title.replaceChildren('返回',label)
+    const grid=document.createElement('div')
+    grid.className='size-grid'
+    function preview(r,c){
+      rows=Math.min(6,Math.max(1,r))
+      cols=Math.min(8,Math.max(1,c))
+      label.textContent=rows+' 行 × '+cols+' 列'
+      for(const [i,el] of [...grid.children].entries()){
+        el.classList.toggle('picked',i<rows*8 && (i%8)<cols)
+      }
+    }
+    function insert(r,c){
+      close()
+      editor.convert('table',count,r,c)
+    }
+    for(let i=1;i<=6;i++)for(let j=1;j<=8;j++){
+      const cell=button('','插入 '+i+' 行 '+j+' 列，含表头')
+      cell.onpointerenter=()=>preview(i,j)
+      cell.onclick=()=>insert(i,j)
+      grid.append(cell)
+    }
+    preview(rows,cols)
+    gridKey=event=>{
+      switch(event.key){
+        case 'Enter':insert(rows,cols);break
+        case 'ArrowRight':preview(rows,cols+1);break
+        case 'ArrowLeft':cols===1?back():preview(rows,cols-1);break
+        case 'ArrowUp':preview(rows-1,cols);break
+        case 'ArrowDown':preview(rows+1,cols);break
+        case 'Escape':back();break
+        default:hide();return false
+      }
+      return true
+    }
+    popup.classList.add('table-size')
+    popup.setAttribute('aria-label','插入表格，首行为表头')
+    popup.replaceChildren(title,grid)
+    popup.scrollTop=0
+    position(rect)
+  }
   function blocks(term,offset,rect,block){
+    resetGrid()
     const host=block?.firstElementChild
     const empty=host && convertible(host) && !host.textContent
     const choices=block && !convertible(host)?[]:commands
@@ -81,6 +134,7 @@ export function readingTools(article,editor){
     for(const [prefix,icon,title] of rows){
       const b=button('',title),symbol=document.createElement('span')
       b.setAttribute('role','menuitem')
+      if(prefix==='table')b.setAttribute('aria-haspopup','menu')
       if(prefix==='above' && popup.children.length)b.className='separate'
       symbol.setAttribute('aria-hidden','true')
       symbol.append(readingIcon(prefix,icon))
@@ -88,6 +142,7 @@ export function readingTools(article,editor){
       b.onpointermove=()=>{index=[...popup.children].indexOf(b);mark()}
       b.onclick=()=>{
         const count=trigger
+        if(prefix==='table')return sizes(rect,()=>blocks(term,offset,rect,block))
         close()
         if(block && (prefix==='above'||prefix==='below'))editor.insertBeside(block,prefix==='above')
         else editor.convert(prefix,count)
@@ -104,6 +159,7 @@ export function readingTools(article,editor){
     const el=document.activeElement
     const range=getSelection().getRangeAt(0)
     if(ctx.start===ctx.end){
+      if(gridKey && typed!==true)return
       if(mode==='blocks' && !trigger)return
       const text=el.textContent
       const command=text.match(/(?:^|[ \t])\/([\p{L}\d]{0,18})$/u)
@@ -171,11 +227,21 @@ export function readingTools(article,editor){
   window.addEventListener('blur',close)
   function key(event){
     if(!mode){dismissed=false;return false}
+    if(gridKey)return gridKey(event)
     if(event.key==='Escape'){
       dismissed=true;close()
       return true
     }
     if(mode!=='blocks')return false
+    if(popup.children[index]?.hasAttribute('aria-haspopup')){
+      if(event.key==='ArrowRight'){popup.children[index].click();return true}
+      if(event.key==='Enter' && !event.shiftKey){
+        const count=trigger
+        close()
+        editor.convert('table',count)
+        return true
+      }
+    }
     if(event.key==='Enter' && !event.shiftKey){popup.children[index]?.click();return true}
     if(['ArrowUp','ArrowDown'].includes(event.key)){
       const n=popup.children.length

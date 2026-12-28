@@ -108,33 +108,74 @@ struct LinkDialog:View {
 
 struct TableDialog:View {
     @ObservedObject var app:Workspace
-    @State var rows = 3
-    @State var cols = 3
+    @State private var rows = 3
+    @State private var cols = 3
+    @State private var preview:Size?
+    private struct Size:Equatable {
+        let rows:Int
+        let columns:Int
+    }
+    private var size:Size {preview ?? Size(rows:rows,columns:cols)}
+    private func insert(_ size:Size) {
+        guard app.modal == .table else {return}
+        app.modal=nil
+        app.format(.table(size.rows,size.columns))
+    }
     var body:some View {
-        VStack(alignment:.leading,spacing:16) {
-            Text("插入表格").font(.headline)
-            Grid(horizontalSpacing:4,verticalSpacing:4) {
-                ForEach(0..<6,id:\.self) { i in
+        VStack(alignment:.leading,spacing:Brand.gutter) {
+            HStack {
+                Text("插入表格").font(.headline)
+                Spacer()
+                Text("\(size.rows) 行 × \(size.columns) 列")
+                    .monospacedDigit().fontWeight(.medium).foregroundStyle(Brand.accent)
+                    .accessibilityLabel("\(size.rows) 行 \(size.columns) 列，含表头")
+            }
+            Grid(horizontalSpacing:0,verticalSpacing:0) {
+                ForEach(1...6,id:\.self) { i in
                     GridRow {
-                        ForEach(0..<8,id:\.self) { j in
-                            let fill = i < rows && j < cols
-                            Button { rows = i+1; cols = j+1 } label: {
-                                RoundedRectangle(cornerRadius:3).fill(fill ? Brand.accent.opacity(0.22):Color.secondary.opacity(0.09))
-                                    .overlay(RoundedRectangle(cornerRadius:3).stroke(fill ? Brand.accent.opacity(0.65) : Color.secondary.opacity(0.26)))
-                                    .frame(width:34,height:20)
-                                    .motion(Motion.hover,value:fill)
-                            }.buttonStyle(.plain).accessibilityLabel("\(i+1) 行 \(j+1) 列")
+                        ForEach(1...8,id:\.self) { j in
+                            cell(i,j)
                         }
                     }
                 }
-            }
+            }.onHover {if !$0 {preview=nil}}
             HStack {
-                Stepper("数据行 \(rows)",value:$rows,in:1...50)
+                Stepper("行数 \(size.rows)",value:$rows,in:1...TableSize.rows).fixedSize()
                 Spacer()
-                Stepper("列 \(cols)",value:$cols,in:1...12)
+                Stepper("列数 \(size.columns)",value:$cols,in:1...TableSize.columns).fixedSize()
+            }.monospacedDigit()
+            CommitBar(label:"插入") {insert(size)}
+        }
+        .frame(width:8*38)
+        .padding(Brand.sheetPadding)
+        .onMoveCommand { direction in
+            let current=size
+            preview=nil
+            rows=current.rows
+            cols=current.columns
+            switch direction {
+            case .left: cols=max(1,cols-1)
+            case .right: cols=min(TableSize.columns,cols+1)
+            case .down: rows=min(TableSize.rows,rows+1)
+            case .up: rows=max(1,rows-1)
+            @unknown default: break
             }
-            CommitBar(label:"插入") { app.modal = nil; app.format(.table(rows,cols)) }
-        }.padding(Brand.sheetPadding)
+        }
+    }
+    private func cell(_ row:Int,_ column:Int)->some View {
+        let pick=Size(rows:row,columns:column)
+        let inside=row<=size.rows && column<=size.columns
+        let rect=RoundedRectangle(cornerRadius:Brand.smallRadius/2,style:.continuous)
+        return Button {insert(pick)} label:{
+            rect.fill(inside ? Brand.accent.opacity(row==1 ? 0.28:0.13):Brand.muted.opacity(0.06))
+                .overlay(rect.strokeBorder(inside ? Brand.accent.opacity(0.68):Brand.muted.opacity(0.26)))
+                .padding(2).frame(width:38,height:26).contentShape(Rectangle())
+                .motion(Motion.hover,value:inside)
+        }
+        .buttonStyle(.plain).focusEffectDisabled()
+        .onHover { if $0 {preview=pick} }
+        .accessibilityLabel("插入 \(row) 行 \(column) 列，含表头")
+        .accessibilityIdentifier("table.size.\(row).\(column)")
     }
 }
 

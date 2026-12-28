@@ -1,5 +1,6 @@
 import {markdownInput,blockEnd,unlist,literalInput} from './ReadingMarkdown.js'
 import {readingTools} from './ReadingTools.js'
+import {emptyTable} from './Table.js'
 import {render,blockTokens} from './Markdown.js'
 import {indentMarkdown} from './Indent.js'
 import {reorder,insertItem} from './ReadingBlocks.js'
@@ -646,7 +647,7 @@ export function readingEditor(article,send,onChange,compatible,typeset,sourceTex
   }
   // Only convert a complete, independently mapped top-level block. Reparse
   // the candidate and reject a conversion that would drop text or a link.
-  function convert(prefix,trigger){
+  function convert(prefix,trigger,rows,columns){
     const ctx=context()
     if(!ctx || ctx.run.code || !active.matches('#paper > :is(p,h1,h2,h3,h4,h5,h6) > [data-write]:only-child'))return
     const {run,start}=ctx
@@ -667,9 +668,8 @@ export function readingEditor(article,send,onChange,compatible,typeset,sourceTex
       if(head==null)return send('readUnsupported',{version})
       const previous=run.start+run.offsets[start]
       const lead=head?run.prefix+head+'\n\n':''
-      const row='|   |   |   |'
       let body=prefix,at=prefix.length
-      if(prefix==='table'){body=row+'\n| --- | --- | --- |\n'+row+'\n'+row;at=2}
+      if(prefix==='table'){body=emptyTable(rows,columns);at=2}
       if(prefix==='rule'){body='---\n\n';at=5}
       if(prefix==='code'){body='\x60\x60\x60\n\n\x60\x60\x60';at=4}
       const gap=run.pending??''

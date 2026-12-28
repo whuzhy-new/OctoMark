@@ -1,5 +1,10 @@
 import Foundation
 
+enum TableSize {
+    static let rows=200
+    static let columns=32
+}
+
 enum EditAction {
     case bold, italic, strike, code, highlight, list, ordered, task, quote, rule, codeBlock, math
     case heading(Int), insert(String), link(String,String), table(Int,Int)
@@ -118,18 +123,16 @@ enum MarkdownEdit {
             let url = href.replacingOccurrences(of:" ",with:"%20").replacingOccurrences(of:"(",with:"%28").replacingOccurrences(of:")",with:"%29")
             return .literal("[\(label)](\(url))",range:sel)
         case .table(let rows,let cols):
-            let cols = min(max(cols,1),12)
+            // A GFM header is the first visible row. A 3 × 3 preview must
+            // create three rows in both the source and reading views.
+            let cols = min(max(cols,1),TableSize.columns)
+            let count = min(max(rows,1),TableSize.rows)-1
             let names = (1...cols).map { "列 \($0)" }
             let cell = "| "+Array(repeating:" ",count:cols).joined(separator:" | ")+" |"
-            if reading {
-                let divider = "| "+Array(repeating:"---",count:cols).joined(separator:" | ")+" |"
-                let table = [cell,divider]+Array(repeating:cell,count:min(max(1,rows),50))
-                return block("| ","",String(table.joined(separator:"\n").dropFirst(2)))
-            }
-            let header = "| "+names.joined(separator:" | ")+" |"
+            let header = reading ? cell:"| "+names.joined(separator:" | ")+" |"
             let rule = "| "+Array(repeating:"---",count:cols).joined(separator:" | ")+" |"
-            let table = [header,rule]+Array(repeating:cell,count:min(max(1,rows),50))
-            return block("| ","列 1",String(table.joined(separator:"\n").dropFirst(5)))
+            let table = [header,rule]+Array(repeating:cell,count:count)
+            return block("| ",reading ? "":"列 1",String(table.joined(separator:"\n").dropFirst(reading ? 2:5)))
         }
     }
 

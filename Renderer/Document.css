@@ -113,6 +113,21 @@ th > [data-write]:only-child,td > [data-write]:only-child{display:block;min-heig
 .reading-tools.blocks button{display:flex;align-items:center;gap:.7em;text-align:left;flex-shrink:0}
 .reading-tools.blocks span{font-weight:600;min-width:1.55em;text-align:center;color:var(--muted)}
 .reading-tools.blocks .current span{color:inherit}
+.reading-tools [aria-haspopup]::after,.reading-tools.table-size>button::before{
+  content:'';height:.44em;width:.44em;border-right:1.5px solid;border-top:1.5px solid;transform:rotate(45deg);margin:0 .42em 0 auto
+}
+.reading-tools.table-size>button::before{transform:rotate(-135deg);margin:0 -.28em 0 .2em}
+.reading-tools.table-size>button{color:var(--muted)}
+.reading-tools.table-size>button:hover{color:var(--primary)}
+.reading-tools.table-size output{margin-left:auto;color:var(--primary);font-variant-numeric:tabular-nums}
+.size-grid{display:grid;grid-template-columns:repeat(8,min(2.25em,10vw));padding:0 .2em .2em}
+.reading-tools .size-grid button{min-width:0;height:1.68em;border-radius:5px;padding:2px}
+.size-grid button::after{
+  content:'';width:100%;height:100%;border-radius:4px;box-shadow:inset 0 0 0 1px var(--border);
+  background:var(--panel);transition:background-color var(--control-motion)
+}
+.size-grid .picked::after{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--primary) 64%,var(--surface));background:var(--tint)}
+.size-grid .picked:nth-child(-n+8)::after{background:color-mix(in srgb,var(--primary) 24%,var(--surface))}
 @media screen and (prefers-reduced-motion:no-preference){
   .reading-tools:not([hidden]){animation:open-tools 120ms var(--motion-curve)}
 }
