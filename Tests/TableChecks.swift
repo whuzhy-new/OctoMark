@@ -43,6 +43,30 @@ import WebKit
         }
         try await focusCell()
         check(doc.selection.location==(original as NSString).range(of:"周雨").location,"原生选区定位到正确单元格")
+        web.selectAll(nil);await settle(0.18)
+        let cellSelected=try await js("return getSelection().toString()==='周雨'")
+        check(cellSelected,"第一次全选只选中格内文字")
+        web.selectAll(nil);await settle(0.18)
+        let selected=try await js("""
+          const r=getSelection().getRangeAt(0)
+          return r.intersectsNode(document.querySelector('th')) &&
+            r.intersectsNode(document.querySelector('tr:last-child td:last-child')) &&
+            !r.intersectsNode(document.querySelector('h2'))
+        """)
+        check(selected,"第二次全选只选中表格")
+        try await listKey(win,51,"\u{7F}")
+        let withoutTable="## 项目排期\n\n下一步，逐项核对交付范围。"
+        check(doc.text==withoutTable,"Delete 删除整张表格，保留前后段落")
+        await undo()
+        _=try await js("""
+          document.activeElement.blur()
+          getSelection().selectAllChildren(document.querySelector('.table-wrap'))
+          return true
+        """)
+        try await listKey(win,117,"\u{F728}",.function)
+        check(doc.text==withoutTable,"从外侧选中表格，向前删除也移除整张表")
+        await undo()
+        try await focusCell()
         await Capture.window(win,name:"表格操作",root:folder,app:app)
         for axis in ["row","col"] {
             let title=axis=="row" ? "插入行":"插入列"

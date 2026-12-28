@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 // Use the same bridge, focus and undo stack as the rest of the reading-flow
 // suite. Every scenario starts with a document from disk, not an editor widget.
-export async function tableFlow({page,load,check,key,type,paste,source,eventCount,markup}){
+export async function tableFlow({page,load,check,key,type,paste,source,eventCount,markup,drag:dragText}){
   const old='## 清单\n\n| 模块 | 进度 | 备注 |\n| :--- | ---: | :---: |\n| **首页** | 80 | 张\\|李 |\n| 搜索 | 50 | `A` |\n| 文档 | 72 | [评审](https://example.com) |\n\n尾段'
   const l=s=>page.locator(s).first()
   const cell=(r,c)=>page.locator('table tr').nth(r).locator('td,th').nth(c)
@@ -20,6 +20,91 @@ export async function tableFlow({page,load,check,key,type,paste,source,eventCoun
     await key('Meta+z')
     assert.equal(await source(),before)
   }
+  await check('表格删除 · 从表内或表外拖选宽表，空格和空行随表删除，可撤销再输入',async()=>{
+    const table='|  |  | 123 | 123 | 123 |  |  |  |  |  |  |  |\n'+'| --- '.repeat(12)+'|\n'+('|  '.repeat(12)+'|\n').repeat(2)
+    for(const outside of [true,false]){
+      await load(table)
+      const a=await cell(0,0).boundingBox(),b=await cell(2,11).boundingBox()
+      const box=await l('.table-wrap').boundingBox()
+      assert.ok(b.x>box.x+box.width)
+      await page.mouse.move(outside?box.x-12:a.x+18,outside?box.y-25:a.y+a.height/2)
+      await page.mouse.down()
+      await page.mouse.move(outside?box.x+box.width+12:b.x+b.width-17,
+        outside?box.y+box.height+20:b.y+b.height/2,{steps:16})
+      await page.mouse.up()
+      assert.ok(await page.evaluate(()=>!getSelection().isCollapsed))
+      await key(outside?'Backspace':'Delete')
+      assert.equal(await source(),'')
+      assert.equal(await page.locator('table').count(),0)
+      assert.equal(await eventCount(),1)
+      await undo(table)
+      await key('Shift+Meta+z')
+      await type('继续写作')
+      assert.equal(await source(),'继续写作')
+    }
+  })
+  await check('表格删除 · ⌘A 逐级选单元格、整表、全文，保留相邻段落',async()=>{
+    for(const n of [1,2,3]){
+      await load(old)
+      await cell(1,1).click()
+      for(let i=0;i<n;i++)await key('Meta+a')
+      await key('Backspace')
+      assert.equal(await source(),[null,old.replace('80',''),'## 清单\n\n尾段',''][n])
+      assert.equal(await eventCount(),1)
+      await undo()
+    }
+    const empty='|  |\n| --- |'
+    await load(empty)
+    await cell(0,0).click()
+    await key('Meta+a');await key('Meta+a');await key('Delete')
+    assert.equal(await source(),'')
+    await undo(empty)
+  })
+  await check('表格删除 · Shift 框选整行、整列、全表，点按手柄后直接删除',async()=>{
+    for(const [from,to,expected] of [
+      [[1,0],[2,2],['模块','文档']],
+      [[3,1],[0,0],['备注']],
+      [[0,0],[3,2],[]]
+    ]){
+      await load(old)
+      await cell(...from).click()
+      await cell(...to).click({modifiers:['Shift']})
+      await key('Alt+Enter')
+      assert.equal(await l('.table-menu [data-action=delete-table]').isVisible(),!expected.length)
+      await key('Escape')
+      await key('Backspace')
+      const matrix=await values()
+      assert.deepEqual(expected.length===1?matrix[0]:matrix.map(r=>r[0]),expected)
+      if(!expected.length)assert.equal(await source(),'## 清单\n\n尾段')
+      assert.equal(await eventCount(),1)
+      await undo()
+    }
+    for(const axis of ['row','col']){
+      await load(old)
+      await cell(1,1).hover()
+      await l('.'+axis+'-grip').click()
+      await key('Delete')
+      const matrix=await values()
+      if(axis==='row')assert.deepEqual(matrix.map(r=>r[0]),['模块','搜索','文档'])
+      else assert.deepEqual(matrix[0],['模块','备注'])
+      await undo()
+    }
+  })
+  await check('表格删除 · 反向划选完整行，部分文字和未选链接不误删结构',async()=>{
+    const table='| A | B |\n| --- | --- |\n| abc | xyz |\n| 42 | 24 |'
+    await load(table)
+    await dragText([3,3],[2,0]);await key('Delete')
+    assert.equal(await source(),table.replace('| abc | xyz |\n',''))
+    await undo(table)
+    await dragText([3,2],[2,1]);await key('Backspace')
+    assert.equal(await source(),table.replace('abc | xyz','a | z'))
+    await undo(table)
+    const link=table.replace('xyz','xyz [更多](https://example.com)')
+    await load(link)
+    await dragText([3,3],[2,0]);await key('Delete')
+    assert.equal((await values()).length,3)
+    assert.match(await source(),/\[更多\]\(https:\/\/example.com\)/)
+  })
   await check('插入圆点 · 每条分隔线的落点、提示、焦点和撤销',async()=>{
     const sourceText=old.replace('张\\|李','张\\|李<br>第二行')
     await load(sourceText)

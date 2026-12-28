@@ -94,7 +94,7 @@ export function readingEditor(article,send,onChange,compatible,typeset,sourceTex
   let finishTimer,styleKey=''
   const selection=readingSelection(article,{
     active:()=>active,enabled:()=>!!runs && !composition,resume:deferFinish,
-    focus:focusHost,neighbor,changeRange,rangeChanged,endRange:()=>send('writing',{version}),
+    focus:focusHost,neighbor,changeRange,rangeChanged,tableAction,endRange:()=>send('writing',{version}),
     redraw:()=>typeset(null),history:redo=>send('readHistory',{version,redo})
   })
   const surface=readingSurface(article,{

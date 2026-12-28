@@ -1,4 +1,4 @@
-import {selectedRange} from './ReadingRange.js'
+import {selectedRange,selectedTableRows} from './ReadingRange.js'
 import {boundary} from './ReadingModel.js'
 // An inline editing host ends at every link, code span and soft break. A
 // reading selection instead follows the document's semantic block boundaries.
@@ -39,7 +39,9 @@ export function readingSelection(article,editor){
     if(!editor.enabled())return false
     const el=editor.active()??selected?.origin
     const again=selected?.scope && matches()
-    const scope=again || !el ? article : el.closest('code[data-write],p,li,h1,h2,h3,h4,h5,h6,td,th')??el
+    let scope=article
+    if(again && selected.scope.matches('th,td'))scope=selected.scope.closest('table')
+    else if(el && !again)scope=el.closest('code[data-write],p,li,h1,h2,h3,h4,h5,h6,td,th')??el
     const origin=selected?.origin??el
     // Keep single-fragment selections editable for normal typing and styling.
     const simple=el && scope!==article && (scope===el || (el.parentElement===scope && el.matches(':only-child')))
@@ -144,6 +146,12 @@ export function readingSelection(article,editor){
     getSelection().removeAllRanges()
     if(host?.isConnected)editor.focus(host,p?.at??0)
   }
+  function deleteStructure(){
+    if(selected?.scope===article && matches())return false
+    const hit=selectedTableRows(article)
+    if(!hit)return false
+    return editor.tableAction(hit.cell,hit.whole?'delete-table':'row-delete',{rows:hit.rows})
+  }
   function change(operation){
     const range=info()
     if(!range)return false
@@ -175,7 +183,9 @@ export function readingSelection(article,editor){
   article.addEventListener('beforeinput',e=>input(e,()=>{
     const type=e.inputType
     if(type==='historyUndo' || type==='historyRedo')editor.history(type==='historyRedo')
-    else if(type.startsWith('delete'))change({text:''})
+    else if(type.startsWith('delete')){
+      if(!deleteStructure())change({text:''})
+    }
     else if(type==='insertParagraph' || type==='insertLineBreak')change({text:type==='insertParagraph'?'\n\n':'  \n',raw:true})
     else if(type.startsWith('insert') && e.data!=null)change({text:e.data})
   }),true)
@@ -210,9 +220,14 @@ export function readingSelection(article,editor){
     }else if(wide() && event.key==='Tab' && !event.metaKey && !event.ctrlKey && !event.altKey){
       event.preventDefault()
       change({back:event.shiftKey})
-    }else if(wide() && (event.key==='Backspace'||event.key==='Delete')){
-      event.preventDefault()
-      change({text:''})
+    }else if(event.key==='Backspace'||event.key==='Delete'){
+      if(deleteStructure()){
+        event.preventDefault()
+        event.stopImmediatePropagation()
+      }else if(wide()){
+        event.preventDefault()
+        change({text:''})
+      }
     }else if(wide() && (event.metaKey || event.ctrlKey) && ['b','i','z'].includes(event.key.toLowerCase())){
       event.preventDefault()
       const key=event.key.toLowerCase()

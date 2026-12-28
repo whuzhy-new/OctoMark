@@ -224,7 +224,12 @@ export function tableTools(article,editor){
   window.addEventListener('keydown',e=>{
     if(e.isComposing || e.keyCode===229 || !editor.enabled())return
     if(menu.visible()){
-      if(!menu.key(e)){
+      if(e.key==='Backspace' || e.key==='Delete'){
+        const table=cell.closest('table')
+        if(row.getAttribute('aria-expanded')==='true')perform(table.rows.length===1?'delete-table':'row-delete')
+        else if(col.getAttribute('aria-expanded')==='true')perform(table.rows[0].cells.length===1?'delete-table':'col-delete')
+        else perform('cell-clear')
+      }else if(!menu.key(e)){
         close();refresh()
         if(e.key!=='Escape')return
       }

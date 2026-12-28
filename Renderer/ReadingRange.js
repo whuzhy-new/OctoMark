@@ -25,6 +25,48 @@ export function selectedRange(article,scope){
   if(all)return {all}
 }
 
+// Native WebKit drags can begin on the scrolling frame, a blank cell's
+// placeholder, or the actual text. Check both ends of the DOM range. Never
+// infer a whole table just from the selected text (empty cells have none).
+export function selectedTableRows(article){
+  const selection=getSelection()
+  if(selection.rangeCount!==1 || selection.isCollapsed)return
+  const r=selection.getRangeAt(0)
+  const element=node=>node.nodeType===1?node:node.parentElement
+  const common=element(r.commonAncestorContainer)
+  if(!common || !article.contains(common) || common.closest('td,th'))return
+  const start=element(r.startContainer),end=element(r.endContainer)
+  const table=start.closest('table')??end.closest('table')??
+    Array.from(common.querySelectorAll('table')).find(t=>r.intersectsNode(t))
+  if(!table || !table.rows.length || !article.contains(table))return
+  function empty(range){
+    return range.collapsed || !range.toString().trim() && !range.cloneContents().querySelector(
+      'a,img,code,table,hr,input,svg,.katex,.missing,br:not([data-cell-blank],[data-cell-end])')
+  }
+  function covered(first){
+    const node=first?r.startContainer:r.endContainer
+    const point=first?r.startOffset:r.endOffset
+    const row=element(node).closest('tr')??(first?table.rows[0]:table.rows[table.rows.length-1])
+    if(row.closest('table')!==table)return
+    const cell=row.cells[first?0:row.cells.length-1]
+    if(!cell || !r.intersectsNode(cell))return
+    const gap=document.createRange()
+    if(cell.contains(node)){
+      gap.selectNodeContents(cell)
+      if(first)gap.setEnd(node,point)
+      else gap.setStart(node,point)
+    }else if(!table.contains(node)){
+      if(first){gap.setStart(node,point);gap.setEndBefore(table)}
+      else {gap.setStartAfter(table);gap.setEnd(node,point)}
+    }
+    if(empty(gap))return row
+  }
+  const top=covered(true),bottom=covered(false)
+  if(!top || !bottom || bottom.rowIndex<top.rowIndex)return
+  const rows=bottom.rowIndex-top.rowIndex+1
+  return {cell:top.cells[0],rows,whole:rows===table.rows.length}
+}
+
 // Leave delimiters, attributes and non-selected source intact. Formatting is
 // encoded per fragment, so emphasis cannot spill across a paragraph boundary.
 export function rangeOperation(info,runs,source,compatible,{marker,text,raw=false}){

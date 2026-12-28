@@ -20,7 +20,7 @@ const actions={
   'delete-table':['删除表格','trash']
 }
 const groups={
-  range:[['cell-copy','cell-clear'],['row-above','row-below','col-left','col-right'],['row-delete','col-delete']],
+  range:[['cell-copy','cell-clear'],['row-above','row-below','col-left','col-right'],['row-delete','col-delete','delete-table']],
   row:[['row-above','row-below'],['row-duplicate','row-up','row-down'],['row-clear','row-delete']],
   col:[['col-left','col-right'],['col-duplicate','col-prev','col-next'],['col-clear','col-delete']],
   cell:[['row-above','row-below','col-left','col-right'],['row-duplicate','col-duplicate'],
@@ -87,8 +87,9 @@ export function tableMenu(perform,highlight){
       const section=document.createElement('div')
       for(const action of group){
         const [name,icon,rotation]=actions[action]
+        if(axis==='range' && action==='delete-table' && (height!==rows || width!==cols))continue
         if((action==='row-delete' && height===rows) || (action==='col-delete' && width===cols))continue
-        const title=axis==='range' && !action.startsWith('cell-')?
+        const title=axis==='range' && /^(row|col)-/.test(action)?
           name.replace(/[行列]$/,word=>' '+(word==='行'?rows:cols)+' '+word):name
         const b=control(action,title)
         b.disabled=!!disabled[action]

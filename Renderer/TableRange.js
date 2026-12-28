@@ -72,6 +72,14 @@ export function tableRange(article,editor){
     reset()
     editor.perform(start,action,{rows,cols})
   }
+  function remove(){
+    const {table,rows,cols}=range
+    const fullWidth=cols===table.rows[0].cells.length,fullHeight=rows===table.rows.length
+    if(fullWidth && fullHeight)run('delete-table')
+    else if(fullWidth)run('row-delete')
+    else if(fullHeight)run('col-delete')
+    else run('cell-clear')
+  }
   function stop(event){
     event.preventDefault()
     event.stopImmediatePropagation()
@@ -112,7 +120,7 @@ export function tableRange(article,editor){
     if(e.key==='Escape'){
       if(menu.visible())menu.close()
       else reset()
-    }else if(['Backspace','Delete'].includes(e.key))run('cell-clear')
+    }else if(['Backspace','Delete'].includes(e.key))remove()
     else if(e.altKey && e.key==='Enter' || e.shiftKey && e.key==='F10'){
       const r=head.getBoundingClientRect()
       menu.open(range.start,'range',{x:r.left,y:r.bottom},true,range)

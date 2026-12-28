@@ -110,7 +110,7 @@ for(const engine of engines){
       }}}}
     })
     await page.goto(pathToFileURL(path.resolve('Resources/Reader/index.html')).href)
-    await tableFlow({page,load,check,key,type,paste,source,eventCount,markup})
+    await tableFlow({page,load,check,key,type,paste,source,eventCount,markup,drag})
     await check('空白页打开即写，点击任意空白，无虚假正文',async()=>{
       for(const point of [null,[450,340],[6,13],[895,626],[270,55]]){
         await load()
