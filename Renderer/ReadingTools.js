@@ -190,6 +190,13 @@ export function readingTools(article,editor){
     if(drag.active() || e.buttons || !editor.enabled() || mode || handle.contains(e.target))return
     if(hovered?.isConnected){
       const handleBox=handle.getBoundingClientRect()
+      // The table's two edge rails meet just below its block handle.
+      // Crossing an insert point on the way to the handle must not hide it.
+      if(hovered.matches('table')){
+        const rect=blockRect(hovered)
+        if(e.clientX>=handleBox.left && e.clientX<rect.left+20 &&
+           e.clientY>=handleBox.top && e.clientY<rect.top+20)return
+      }
       // Let the pointer cross a list marker or the indentation of a nested list.
       if(e.clientY>=handleBox.top && e.clientY<=handleBox.bottom &&
          e.clientX>=handleBox.left && e.clientX<hovered.getBoundingClientRect().left)return
@@ -207,9 +214,10 @@ export function readingTools(article,editor){
       block.matches('li')?'拖动列表项，单击插入':'拖动内容块，单击插入'
     handle.setAttribute('aria-label',handle.title)
     handle.hidden=false
-    handle.style.left=Math.max(0,rect.left-handle.offsetWidth-3)+'px'
+    const table=block.matches('table')
+    handle.style.left=Math.max(0,rect.left-handle.offsetWidth-(table?9:3))+'px'
     const height=Math.min(rect.bottom-rect.top,parseFloat(getComputedStyle(block).lineHeight)||handle.offsetHeight)
-    const top=block.matches('table')?rect.top-handle.offsetHeight+3:rect.top+(height-handle.offsetHeight)/2
+    const top=table?rect.top-handle.offsetHeight-(rect.left<38?13:4):rect.top+(height-handle.offsetHeight)/2
     handle.style.top=Math.max(0,top)+'px'
   })
   document.addEventListener('pointerdown',e=>{

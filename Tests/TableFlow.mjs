@@ -20,6 +20,67 @@ export async function tableFlow({page,load,check,key,type,paste,source,eventCoun
     await key('Meta+z')
     assert.equal(await source(),before)
   }
+  await check('插入圆点 · 每条分隔线的落点、提示、焦点和撤销',async()=>{
+    const sourceText=old.replace('张\\|李','张\\|李<br>第二行')
+    await load(sourceText)
+    await cell(2,1).click()
+    const verify=async(axis,n)=>{
+      const vertical=axis==='row',count=vertical?4:3
+      const dots=page.locator('.'+axis+'-dot')
+      assert.equal(await dots.count(),count+1)
+      const dot=dots.nth(n)
+      await dot.hover()
+      assert.equal(await l('.table-tip').textContent(),vertical?'插入行':'插入列')
+      const line=await l('.table-marker').boundingBox()
+      const box=await l('.table-wrap').boundingBox()
+      const ref=await cell(vertical?Math.min(n,count-1):0,vertical?0:Math.min(n,count-1)).boundingBox()
+      const actual=vertical?line.y+line.height/2:line.x+line.width/2
+      const expected=vertical?ref.y+(n===count?ref.height:0):ref.x+(n===count?ref.width:0)
+      assert.ok(Math.abs(actual-expected)<=1.5,[actual,expected])
+      assert.equal(vertical?line.width:line.height,vertical?box.width:box.height)
+      assert.equal(await source(),sourceText)
+      await dot.click()
+      const matrix=await values()
+      const inserted=vertical?matrix[n]:matrix.map(r=>r[n])
+      assert.ok(inserted.every(v=>v===''))
+      const focused=await page.evaluate(()=>{
+        const c=document.activeElement.closest('td,th')
+        return [c.parentElement.rowIndex,c.cellIndex]
+      })
+      assert.deepEqual(focused,vertical?[n,1]:[2,n])
+      await undo(sourceText)
+      await cell(2,1).click()
+    }
+    for(let i=0;i<=4;i++)await verify('row',i)
+    for(let i=0;i<=3;i++)await verify('col',i)
+    await page.mouse.move(15,500)
+    assert.ok(!await l('.table-tip').isVisible())
+    assert.ok(!await l('.table-marker').isVisible())
+    assert.doesNotMatch(await markup(),/table-dot|table-tip|table-rail|插入行|插入列/)
+  })
+  await check('插入圆点 · 长表窄窗滚动后对准单元格，无需预先点进表格',async()=>{
+    const long='| 标题 | 内容 |\n| --- | --- |\n'+Array.from({length:200},(_,i)=>'| 第 '+i+' 项 | 数据 |').join('\n')
+    await page.setViewportSize({width:386,height:428})
+    try {
+      await load(long)
+      const r=await cell(1,0).boundingBox()
+      await page.mouse.move(r.x-16,r.y)
+      await l('.row-dot[data-index="1"]').hover()
+      await l('.row-dot[data-index="1"]').click()
+      assert.deepEqual((await values())[1],['',''])
+      await undo(long)
+      await cell(128,1).scrollIntoViewIfNeeded()
+      await cell(128,1).hover()
+      const seam=l('.row-dot[data-index="128"]')
+      await seam.hover()
+      assert.ok(await page.locator('.row-dot').count()<18)
+      const bounds=await l('.table-tip').boundingBox()
+      assert.ok(bounds.x>=0 && bounds.x+bounds.width<=386 && bounds.y>=0 && bounds.y+bounds.height<=428)
+      await seam.click()
+      assert.deepEqual((await values()).slice(127,130).map(row=>row[0]),['第 126 项','','第 127 项'])
+      await undo(long)
+    }finally{await page.setViewportSize({width:920,height:656})}
+  })
   await check('旧表格 · 插入行列、直接输入、复制和一步撤销',async()=>{
     await load(old)
     await action('row',2,1,'row-above')

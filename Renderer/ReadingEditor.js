@@ -968,7 +968,7 @@ export function readingEditor(article,send,onChange,compatible,typeset,sourceTex
   function mount(next,rev,caret,source,live=false,length=0,focusEmpty=true){
     column=null
     tools.reset()
-    tables.reset()
+    tables.mount()
     selection.reset()
     clearTimeout(finishTimer)
     cursor.hide()

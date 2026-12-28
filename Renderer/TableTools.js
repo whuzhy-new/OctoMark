@@ -1,5 +1,6 @@
 import {readingIcon} from './ReadingIcons.js'
 import {tableMenu} from './TableMenu.js'
+import {tableEdges} from './TableEdges.js'
 import {tableDrag} from './TableDrag.js'
 
 const clamp=(n,low,high)=>Math.max(low,Math.min(high,n))
@@ -19,7 +20,7 @@ export function tableTools(article,editor){
   layer.className='table-tools'
   layer.hidden=true
   document.body.append(layer)
-  let cell=null,gap=null,scheduled=0,outline=null,selectedText=false
+  let cell=null,scheduled=0,outline=null,selectedText=false,hasTables=false
   function element(tag,cls){
     const el=document.createElement(tag)
     el.className=cls
@@ -27,38 +28,40 @@ export function tableTools(article,editor){
     layer.append(el)
     return el
   }
-  function control(cls,icon,title,action){
+  function control(cls,icon,title){
     const b=element('button',cls)
     b.type='button';b.tabIndex=-1
     b.title=title
     b.setAttribute('aria-label',title)
     b.append(readingIcon(icon))
-    if(action)b.onclick=()=>perform(action)
     return b
   }
   const shade=element('div','table-highlight')
   const line=element('div','table-marker')
   const row=control('row-grip','rowGrip','行操作，拖动移动行')
   const col=control('col-grip','colGrip','列操作，拖动移动列')
-  const moreRow=control('add-row','add','在末尾添加行','row-end')
-  const moreCol=control('add-col','add','在末尾添加列','col-end')
-  const between=control('table-between','add','插入')
+  const vRail=element('div','table-rail rows')
+  const hRail=element('div','table-rail cols')
+  const edges=tableEdges(layer,{
+    enabled:()=>!menu.visible() && !drag.active() && editor.enabled(),
+    marker,highlight,insert
+  })
   const menu=tableMenu(perform,highlight)
   const drag=tableDrag({
     cell:()=>cell,open,perform,marker,highlight,refresh,
-    start(){editor.closeOthers();gap=null;between.hidden=true}
+    start(){editor.closeOthers();edges.clear()}
   })
   for(const [grip,axis] of [[row,'row'],[col,'col']]){
     grip.setAttribute('aria-haspopup','menu')
     drag.bind(grip,axis)
-    grip.onpointerenter=()=>{if(!menu.visible() && !drag.active())highlight(axis)}
+    grip.onpointerenter=()=>{if(!menu.visible() && !drag.active()){edges.clear();highlight(axis)}}
     grip.onpointerleave=()=>{if(!menu.visible() && !drag.active())highlight(null)}
   }
-  between.onclick=()=>{if(gap)perform(gap.action)}
   layer.onmousedown=e=>e.preventDefault()
   const focused=()=>document.activeElement?.closest('td,th')
   function close(){
     menu.close()
+    edges.clear()
     highlight(null)
     marker(null)
     row.setAttribute('aria-expanded','false')
@@ -70,13 +73,23 @@ export function tableTools(article,editor){
     observer.disconnect()
     drag.cancel()
     close()
-    cell=gap=null
+    edges.reset()
+    cell=null
     layer.hidden=true
   }
-  function perform(action,value){
-    const target=cell
+  function insert(axis,index){
+    if(!cell?.isConnected)return
+    const table=cell.closest('table')
+    // Keep the orthogonal coordinate of the editing caret, even after
+    // the pointer travels over other cells on the way to the margin.
+    const origin=table.contains(focused())?focused():cell
+    const row=axis==='row',items=row?table.rows:table.rows[0].cells
+    const target=row?table.rows[Math.min(index,items.length-1)].cells[origin.cellIndex]:
+      origin.parentElement.cells[Math.min(index,items.length-1)]
+    perform(index===items.length?axis+'-end':row?'row-above':'col-left',null,target)
+  }
+  function perform(action,value,target=cell){
     close()
-    gap=null
     if(!target?.isConnected || !editor.enabled())return reset()
     if(!editor.perform(target,action,value))refresh()
   }
@@ -84,7 +97,6 @@ export function tableTools(article,editor){
     if(!cell?.isConnected || !editor.enabled())return
     editor.closeOthers()
     close()
-    gap=null;between.hidden=true
     if(button){
       const r=button.getBoundingClientRect()
       point={x:axis==='row'?r.right+4:r.left,y:axis==='row'?r.top:r.bottom+4}
@@ -118,73 +130,63 @@ export function tableTools(article,editor){
     if(!target || !editor.enabled() || !article.contains(target))return reset()
     if(cell!==target){
       if(cell?.closest('table')!==target.closest('table')){
+        edges.reset()
         observer.disconnect()
         observer.observe(target.closest('table'))
       }
+      edges.clear()
       cell=target
-      gap=null
       marker(null)
       highlight(null)
     }
     refresh()
   }
-  function refresh(){
+  function refresh(force=false){
     if(!cell?.isConnected || !editor.enabled())return reset()
     const rect=cell.getBoundingClientRect(),box=cell.closest('.table-wrap').getBoundingClientRect()
     layer.hidden=box.bottom<8 || box.top>innerHeight-8
     if(layer.hidden)return
     const top=Math.max(0,box.top),bottom=Math.min(innerHeight,box.bottom)
-    const cx=(Math.max(rect.left,box.left)+Math.min(rect.right,box.right))/2
-    const cy=(Math.max(rect.top,top)+Math.min(rect.bottom,bottom))/2
-    const left=Math.max(0,box.left-20)
-    const above=Math.max(1,box.top-20)
-    frame(row,left,clamp(cy-14,top,bottom-28),18,28)
-    frame(col,clamp(cx-14,box.left,box.right-28),above,28,18)
-    row.hidden=rect.bottom<0 || rect.top>innerHeight
-    col.hidden=rect.right<box.left || rect.left>box.right
-    frame(moreCol,Math.min(innerWidth-20,box.right+1),(top+bottom)/2-10,20,20)
-    frame(moreRow,box.left+(box.width-20)/2,box.bottom+1,20,20)
-    moreRow.hidden=box.bottom>innerHeight-16
-    between.hidden=!gap
-    if(gap){
-      const vertical=gap.axis==='row'
-      frame(between,vertical?left:gap.at-10,vertical?gap.at-10:above,20,20)
-      between.title=vertical?'在此插入行':'在此插入列'
-      between.setAttribute('aria-label',between.title)
-      if(vertical)row.hidden=true
-      else col.hidden=true
-    }
+    const railTop=Math.max(0,box.top-10),railLeft=box.left-10
+    frame(vRail,railLeft,top,10,bottom-top)
+    frame(hRail,box.left,railTop,box.width,10)
+    const r1=Math.max(top,rect.top),r2=Math.min(bottom,rect.bottom)
+    const c1=Math.max(box.left,rect.left),c2=Math.min(box.right,rect.right)
+    frame(row,railLeft,r1,10,Math.max(0,r2-r1))
+    frame(col,c1,railTop,Math.max(0,c2-c1),10)
+    row.hidden=r2-r1<12
+    col.hidden=c2-c1<12
+    edges.layout(cell.closest('table'),box,Math.max(12,box.left-16),Math.max(12,box.top-16),force)
     if(outline)highlight(outline)
   }
   function schedule(){
-    if(!scheduled && cell)scheduled=requestAnimationFrame(()=>{scheduled=0;refresh()})
+    if(!scheduled && cell)scheduled=requestAnimationFrame(()=>{scheduled=0;refresh(true)})
   }
 
-  // A plus at the actual seam adds a row/column there in one click.
-  // Keep the entire cell interior available for text selection.
   function nearEdge(x,y){
-    const rect=cell.getBoundingClientRect(),box=cell.closest('.table-wrap').getBoundingClientRect()
-    let next=null
-    if(x<box.left+24 && x>=box.left-22){
-      const above=Math.abs(rect.top-y)<10,below=Math.abs(rect.bottom-y)<10
-      if(above || below)next={axis:'row',at:above?rect.top:rect.bottom,
-        index:cell.parentElement.rowIndex+Number(!above),action:above?'row-above':'row-below'}
+    const r=cell.getBoundingClientRect(),box=cell.closest('.table-wrap').getBoundingClientRect()
+    if(x<=box.left+9 && x>=box.left-26){
+      if(Math.abs(r.top-y)<10)return edges.near('row',cell.parentElement.rowIndex)
+      if(Math.abs(r.bottom-y)<10)return edges.near('row',cell.parentElement.rowIndex+1)
     }
-    if(!next && y<box.top+22 && y>=box.top-22){
-      const left=Math.abs(rect.left-x)<10,right=Math.abs(rect.right-x)<10
-      if(left || right)next={axis:'col',at:left?rect.left:rect.right,
-        index:cell.cellIndex+Number(!left),action:left?'col-left':'col-right'}
+    if(y<=box.top+9 && y>=box.top-26){
+      if(Math.abs(r.left-x)<10)return edges.near('col',cell.cellIndex)
+      if(Math.abs(r.right-x)<10)return edges.near('col',cell.cellIndex+1)
     }
-    if(next?.axis===gap?.axis && next?.index===gap?.index)return
-    gap=next
-    marker(gap?.axis,gap?.index)
-    refresh()
+    edges.clear()
+  }
+  // Entering from the margin should work without first moving over a cell.
+  function beside(x,y){
+    const right=document.elementFromPoint(x+30,y)?.closest('td,th')
+    if(right && x<right.closest('.table-wrap').getBoundingClientRect().left)return right
+    const below=document.elementFromPoint(x,y+30)?.closest('td,th')
+    if(below && y<below.closest('.table-wrap').getBoundingClientRect().top)return below
   }
   function track(e){
-    if(menu.visible() || drag.active() || layer.contains(e.target))return
-    if(!editor.enabled() || root.hasAttribute('data-moving'))return reset()
+    if(!hasTables || menu.visible() || drag.active() || layer.contains(e.target))return
+    if(!editor.enabled() || root.hasAttribute('data-moving')){if(cell)reset();return}
     if(e.buttons)return
-    const target=e.target.closest('td,th')
+    const target=e.target.closest('td,th')??beside(e.clientX,e.clientY)
     if(target && article.contains(target)){
       if(cell!==target)show(target)
       nearEdge(e.clientX,e.clientY)
@@ -194,7 +196,8 @@ export function tableTools(article,editor){
       nearEdge(e.clientX,e.clientY)
       return
     }
-    if(cell!==focused() || gap){marker(null);gap=null;show(focused())}
+    edges.clear()
+    if(cell && cell!==focused())show(focused())
   }
   document.addEventListener('pointermove',track)
   document.addEventListener('pointerdown',e=>{
@@ -238,12 +241,12 @@ export function tableTools(article,editor){
   function changed(e){
     if(drag.active() || e.target instanceof Node && menu.contains(e.target))return
     if(menu.visible())close()
-    if(gap){gap=null;marker(null)}
+    edges.clear()
     schedule()
   }
   window.addEventListener('scroll',changed,true)
   window.addEventListener('resize',changed)
   window.addEventListener('blur',reset)
   window.addEventListener('focus',()=>{if(focused())show(focused())})
-  return {reset}
+  return {mount(){reset();hasTables=!!article.querySelector('table')}}
 }
