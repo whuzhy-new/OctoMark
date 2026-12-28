@@ -20,6 +20,161 @@ export async function tableFlow({page,load,check,key,type,paste,source,eventCoun
     await key('Meta+z')
     assert.equal(await source(),before)
   }
+  const area=l('.table-area')
+  const preview=l('.table-drag-preview')
+  const marker=l('.table-marker')
+  const band=l('.table-source')
+  const point=async(r,c,edge=false)=>{
+    const b=await cell(r,c).boundingBox()
+    return [b.x+(edge?3:b.width/2),b.y+(edge?3:b.height/2)]
+  }
+  async function sweep(from,to,edge=false){
+    await page.mouse.move(...await point(...from,edge))
+    await page.mouse.down()
+    try{
+      await page.mouse.move(...await point(...to),{steps:12})
+    }finally{await page.mouse.up()}
+  }
+  const copyRange=async()=>{
+    await key('Meta+c')
+    return page.evaluate(()=>model.clipboard)
+  }
+  const sheet='| A | B | C | D |\n| --- | --- | --- | --- |\n| a1 | b1 | c1 | d1 |\n| a2 | b2 | c2 | d2 |\n| a3 | b3 | c3 | d3 |'
+  await check('表格鼠标框选 · 竖向、横向、斜向、反向拖动按矩形复制，不串到相邻格',async()=>{
+    for(const [from,to,text] of [
+      [[1,1],[3,1],'b1\nb2\nb3'],
+      [[2,0],[2,2],'a2\tb2\tc2'],
+      [[1,1],[3,2],'b1\tc1\nb2\tc2\nb3\tc3'],
+      [[3,2],[1,1],'b1\tc1\nb2\tc2\nb3\tc3'],
+      [[2,1],[1,2],'b1\tc1\nb2\tc2'],
+      [[0,2],[3,2],'C\nc1\nc2\nc3']
+    ]){
+      await load(sheet)
+      await sweep(from,to)
+      assert.ok(await area.isVisible())
+      assert.deepEqual(await page.evaluate(()=>[getSelection().isCollapsed,document.documentElement.hasAttribute('data-wide-selection'),getSelection().toString()]),[true,false,''],JSON.stringify({from,to}))
+      assert.equal(await copyRange(),text)
+      const r=await area.boundingBox()
+      const first=await cell(Math.min(from[0],to[0]),Math.min(from[1],to[1])).boundingBox()
+      const last=await cell(Math.max(from[0],to[0]),Math.max(from[1],to[1])).boundingBox()
+      assert.ok(Math.abs(r.x-first.x)<1 && Math.abs(r.y-first.y)<1)
+      assert.ok(Math.abs(r.x+r.width-last.x-last.width)<1 && Math.abs(r.y+r.height-last.y-last.height)<1)
+      assert.equal(await eventCount(),0)
+      assert.doesNotMatch(await markup(),/table-area|table-anchor/)
+    }
+  })
+  await check('表格鼠标框选 · 按住来回拖动实时扩大、缩小和反向，松手后可继续调整',async()=>{
+    await load(sheet)
+    await page.mouse.move(...await point(2,2,true))
+    await page.mouse.down()
+    try{
+      for(const [r,c,size] of [[3,3,'2 行 2 列'],[1,2,'2 行 1 列'],[2,2,'1 行 1 列'],[1,0,'2 行 3 列']]){
+        await page.mouse.move(...await point(r,c),{steps:5})
+        assert.equal(await area.getAttribute('aria-label'),'已选 '+size)
+      }
+    }finally{await page.mouse.up()}
+    await key('Shift+ArrowRight')
+    assert.equal(await copyRange(),'b1\tc1\nb2\tc2')
+    await cell(3,3).click({modifiers:['Shift']})
+    assert.equal(await copyRange(),'c2\td2\nc3\td3')
+    await key('Escape')
+    assert.ok(!await area.isVisible())
+    await cell(2,1).click();await type('入')
+    assert.match((await values())[2][1],/入/)
+    await undo(sheet)
+  })
+  await check('表格鼠标框选 · 空白格、富文本和链接可作起点，清空与填充仅修改所选范围',async()=>{
+    const src=sheet.replace('a1','').replace('c2','**粗体**<br>次行').replace('b3','[地址](https://example.com)')
+    await load(src)
+    await sweep([1,0],[2,1])
+    assert.equal(await copyRange(),'\tb1\na2\tb2')
+    await paste('待办')
+    assert.deepEqual((await values()).slice(1,3).map(row=>row.slice(0,2)),[['待办','待办'],['待办','待办']])
+    await undo(src)
+    await l('td a').hover();await page.mouse.down()
+    await page.mouse.move(...await point(2,2),{steps:10})
+    await page.mouse.up()
+    assert.equal(await copyRange(),'b2\t"粗体\n次行"\n地址\tc3')
+    await key('Backspace')
+    assert.deepEqual((await values()).slice(2),[['a2','','','d2'],['a3','','','d3']])
+    await undo(src)
+  })
+  await check('表格鼠标框选 · 拖成整列或整行后用灰条换序，按删除键只删选中的行列',async()=>{
+    await load(sheet)
+    await sweep([0,1],[3,2])
+    assert.ok(await l('.col-grip').isVisible())
+    await drag('col',0,1,3,true,false,2)
+    assert.deepEqual((await values())[0],['A','D','B','C'])
+    await undo(sheet)
+    await sweep([2,3],[1,0],true)
+    assert.ok(await l('.row-grip').isVisible())
+    await key('Delete')
+    assert.deepEqual(await values(),[['A','B','C','D'],['a3','b3','c3','d3']])
+    await undo(sheet)
+  })
+  await check('表格鼠标框选 · 单格选字、拖回起点、取消和只读模式相互独立',async()=>{
+    const src=sheet.replace('a1','abcdefgh')
+    await load(src)
+    await dragText([4,2],[4,6])
+    assert.ok(!await area.isVisible())
+    assert.equal(await page.evaluate(()=>getSelection().toString()),'cdef')
+    await key('Backspace')
+    assert.equal(await source(),src.replace('cdef',''))
+    await undo(src)
+    await page.mouse.move(...await point(1,0))
+    await page.mouse.down()
+    await page.mouse.move(...await point(2,2),{steps:6})
+    await page.mouse.move(...await point(1,0),{steps:6})
+    await page.mouse.up()
+    await paste('替换')
+    assert.equal(await source(),src.replace('abcdefgh','替换'))
+    await undo(src)
+    for(const cancel of ['escape','pointercancel']){
+      await page.mouse.move(...await point(1,1));await page.mouse.down()
+      await page.mouse.move(...await point(3,3),{steps:8})
+      assert.ok(await area.isVisible())
+      if(cancel==='escape')await key('Escape')
+      else await l('table').dispatchEvent('pointercancel')
+      await page.mouse.up()
+      assert.ok(!await area.isVisible())
+      assert.equal(await page.locator('html[data-selecting-cells]').count(),0)
+      assert.equal(await source(),src)
+    }
+    for(const options of [{editable:false},{compact:true}]){
+      await load(src,options)
+      await sweep([0,0],[3,3])
+      assert.ok(!await area.isVisible())
+      assert.equal(await eventCount(),0)
+    }
+  })
+  await check('表格鼠标框选 · 横向和纵向同时滚动，松手后复制所有选中格，保留周围段落',async()=>{
+    const rows=Array.from({length:28},(_,r)=>'| '+Array.from({length:12},(_,c)=>r+'-'+c).join(' | ')+' |')
+    const text='开头\n\n'+[rows[0],'| --- '.repeat(12)+'|',...rows.slice(1)].join('\n')+'\n\n末尾'
+    await page.setViewportSize({width:420,height:350})
+    try{
+      await load(text)
+      await page.mouse.move(...await point(1,1))
+      await page.mouse.down()
+      const box=await l('.table-wrap').boundingBox()
+      await page.mouse.move(box.x+box.width-2,348,{steps:8})
+      await page.waitForFunction(()=>document.querySelector('.table-area').getAttribute('aria-label')==='已选 27 行 11 列')
+      await page.mouse.up()
+      assert.ok(!await l('.table-anchor').isVisible())
+      const selected=(await copyRange()).split('\n').map(row=>row.split('\t'))
+      assert.equal(selected.length,27)
+      assert.equal(selected[0][0],'1-1')
+      assert.equal(selected.at(-1).at(-1),'27-11')
+      assert.equal(await eventCount(),0)
+      await key('Delete')
+      assert.equal((await values())[1][0],'1-0')
+      assert.equal((await values()).at(-1).at(-1),'')
+      assert.equal(await eventCount(),1)
+      await undo(text)
+    }finally{
+      await page.mouse.up()
+      await page.setViewportSize({width:920,height:656})
+    }
+  })
   await check('表格删除 · 从表内或表外拖选宽表，空格和空行随表删除，可撤销再输入',async()=>{
     const table='|  |  | 123 | 123 | 123 |  |  |  |  |  |  |  |\n'+'| --- '.repeat(12)+'|\n'+('|  '.repeat(12)+'|\n').repeat(2)
     for(const outside of [true,false]){
@@ -31,8 +186,10 @@ export async function tableFlow({page,load,check,key,type,paste,source,eventCoun
       await page.mouse.down()
       await page.mouse.move(outside?box.x+box.width+12:b.x+b.width-17,
         outside?box.y+box.height+20:b.y+b.height/2,{steps:16})
+      if(!outside)await page.waitForFunction(()=>document.querySelector('.table-area').getAttribute('aria-label')==='已选 3 行 12 列')
       await page.mouse.up()
-      assert.ok(await page.evaluate(()=>!getSelection().isCollapsed))
+      if(outside)assert.ok(await page.evaluate(()=>!getSelection().isCollapsed))
+      else assert.ok(await area.isVisible())
       await key(outside?'Backspace':'Delete')
       assert.equal(await source(),'')
       assert.equal(await page.locator('table').count(),0)
@@ -96,12 +253,16 @@ export async function tableFlow({page,load,check,key,type,paste,source,eventCoun
     await dragText([3,3],[2,0]);await key('Delete')
     assert.equal(await source(),table.replace('| abc | xyz |\n',''))
     await undo(table)
-    await dragText([3,2],[2,1]);await key('Backspace')
+    await page.keyboard.down('Alt')
+    try{await dragText([3,2],[2,1])}finally{await page.keyboard.up('Alt')}
+    await key('Backspace')
     assert.equal(await source(),table.replace('abc | xyz','a | z'))
     await undo(table)
     const link=table.replace('xyz','xyz [更多](https://example.com)')
     await load(link)
-    await dragText([3,3],[2,0]);await key('Delete')
+    await page.keyboard.down('Alt')
+    try{await dragText([3,3],[2,0])}finally{await page.keyboard.up('Alt')}
+    await key('Delete')
     assert.equal((await values()).length,3)
     assert.match(await source(),/\[更多\]\(https:\/\/example.com\)/)
   })
@@ -310,9 +471,6 @@ export async function tableFlow({page,load,check,key,type,paste,source,eventCoun
     assert.ok((await source()).includes('丙<br>丁'))
     await undo()
   })
-  const preview=l('.table-drag-preview')
-  const marker=l('.table-marker')
-  const band=l('.table-source')
   async function released(){
     for(const item of [preview,marker,band,l('.table-menu')])assert.ok(!await item.isVisible())
     assert.equal(await page.locator('html[data-moving]').count(),0)

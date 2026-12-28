@@ -106,6 +106,16 @@ export function readingEditor(article,send,onChange,compatible,typeset,sourceTex
   },enabled:()=>!!runs && !composition})
   const cells=tableRange(article,{
     enabled:()=>!!runs && !composition && !selection.wide(),
+    writable:()=>!!runs && !composition,
+    begin(anchor){
+      selection.reset()
+      const s=getSelection()
+      const host=anchor.contains(active)?active:anchor.querySelector('[data-write][contenteditable]')
+      if(!host)return s.removeAllRanges()
+      host.focus({preventScroll:true})
+      if(host.contains(s.anchorNode))s.collapse(s.anchorNode,s.anchorOffset)
+      else s.collapse(host,0)
+    },
     perform:tableAction,copy:value=>send('copyCells',{version,value}),paste:pasteCells,
     change:group=>{tools.reset();tables.setGroup(group)}
   })
@@ -601,13 +611,13 @@ export function readingEditor(article,send,onChange,compatible,typeset,sourceTex
     }
     return true
   }
-  function pasteCells(cell,text,rows=1,cols=1){
+  function pasteCells(cell,text,rows,cols){
     const source=clipboardRows(text)
     const encode=value=>inserted(value,[],true).map(c=>c.raw).join('')
     if(source){
       tableAction(cell,'paste',source.map(line=>line.map(encode)))
     }else {
-      if(rows===1 && cols===1)return false
+      if(!rows || !cols)return false
       const value=encode(text.replace(/\r\n?/g,'\n').replaceAll('\0',''))
       tableAction(cell,'paste',Array.from({length:rows},()=>Array(cols).fill(value)))
     }
@@ -1041,5 +1051,7 @@ export function readingEditor(article,send,onChange,compatible,typeset,sourceTex
     // yet have no text position of its own. Keep the next keystroke in view.
     if(!active && caret!=null && caret>=source.length-(source.endsWith('\n')?1:0))surface.end()
   }
-  return {mount,format,resume,replaceHits,selectAll:selection.selectAll,blur(){selection.reset();active?.blur()}}
+  return {mount,format,resume,replaceHits,
+    selectAll(){cells.reset();return selection.selectAll()},
+    blur(){cells.reset();selection.reset();active?.blur()}}
 }

@@ -1,7 +1,7 @@
 import {tableMenu} from './TableMenu.js'
+import {tableSelectionDrag} from './TableSelectionDrag.js'
 
-// Shift-click is a rectangular selection. A normal drag still selects text
-// through the document, including across table and paragraph boundaries.
+// Preserve tabs, embedded line breaks and quotes when copying into a sheet.
 function field(cell){
   const copy=cell.cloneNode(true)
   for(const br of copy.querySelectorAll('[data-cell-blank],[data-cell-end],.katex-html'))br.remove()
@@ -14,11 +14,16 @@ export function tableRange(article,editor){
   const root=document.documentElement
   const overlay=document.createElement('div')
   overlay.className='table-area'
+  const origin=document.createElement('div')
+  origin.className='table-anchor'
+  overlay.append(origin)
   overlay.hidden=true
   document.body.append(overlay)
   const menu=tableMenu(run,()=>{})
   let range=null,frame=0,secondary=false
+  const drag=tableSelectionDrag({select,reset,writable:editor.writable,begin:editor.begin})
   function reset(){
+    drag.end()
     if(!range)return
     range=null
     cancelAnimationFrame(frame);frame=0
@@ -30,13 +35,20 @@ export function tableRange(article,editor){
   function draw(){
     frame=0
     if(!range?.start.isConnected)return reset()
-    const {table,start,end}=range
+    const {table,start,end,anchor}=range
     const a=start.getBoundingClientRect(),b=end.getBoundingClientRect()
+    const first=anchor.getBoundingClientRect()
     const box=table.parentElement.getBoundingClientRect()
     const x=Math.max(a.left,box.left),y=Math.max(a.top,0)
     const width=Math.min(b.right,box.right)-x,height=Math.min(b.bottom,innerHeight)-y
     overlay.hidden=width<=0 || height<=0
+    if(overlay.hidden)return
     Object.assign(overlay.style,{left:x+'px',top:y+'px',width:width+'px',height:height+'px'})
+    // Do not draw a false end to a range continuing beyond the viewport.
+    overlay.style.setProperty('--sides',[y-a.top,b.right-x-width,b.bottom-y-height,x-a.left]
+      .map(gap=>gap>1?'0':'2px').join(' '))
+    origin.hidden=first.bottom<=y || first.top>=y+height || first.right<=x || first.left>=x+width
+    Object.assign(origin.style,{left:first.left-x+'px',top:first.top-y+'px',width:first.width+'px',height:first.height+'px'})
   }
   function select(anchor,head){
     const table=anchor.closest('table')
@@ -106,9 +118,24 @@ export function tableRange(article,editor){
        cell!==anchor && anchor.closest('table').contains(cell) && article.contains(cell) && editor.enabled()){
       stop(event)
       select(anchor,cell)
-    }else reset()
+      drag.start(event,cell,anchor)
+    }else {
+      reset()
+      if(cell && article.contains(cell) && event.button===0 && event.isPrimary &&
+         !event.altKey && !event.metaKey && !event.shiftKey && event.pointerType!=='touch' &&
+         !event.target.closest('button,input') && editor.writable())drag.start(event,cell)
+    }
   },true)
   for(const type of ['pointerup','pointercancel'])window.addEventListener(type,()=>{secondary=false},true)
+  // WebKit may extend its original text selection during mouseup, even
+  // after pointer capture. Only one kind of selection should be active.
+  function collapseText(){
+    if(!range)return
+    const s=getSelection()
+    if(!s.isCollapsed && range.table.contains(s.anchorNode))s.collapse(s.anchorNode,s.anchorOffset)
+  }
+  document.addEventListener('selectionchange',collapseText)
+  window.addEventListener('mouseup',collapseText,true)
   for(const type of ['mousedown','click']){
     window.addEventListener(type,e=>{
       if(range && inside(e.target.closest('td,th')))stop(e)

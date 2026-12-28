@@ -1,3 +1,26 @@
+// Selection can reach both edges at once. Reordering only scrolls along
+// the moving axis. Stop once the first or last grid line is in view.
+export function scrollTable(area,x,y,axis){
+  const box=area.getBoundingClientRect()
+  function speed(offset,size){
+    const edge=Math.min(36,size/5)
+    const delta=Math.min(0,offset-edge)+Math.max(0,offset-size+edge)
+    return Math.sign(delta)*Math.min(20,Math.ceil(Math.abs(delta)/2))
+  }
+  const left=area.scrollLeft,top=scrollY
+  if(axis!=='row'){
+    const dx=speed(x-box.left,box.width)
+    if(dx)area.scrollLeft+=dx
+  }
+  if(axis!=='col'){
+    const dy=speed(y,innerHeight)
+    const amount=dy<0?Math.max(dy,Math.min(0,box.top-12)):
+      Math.min(dy,Math.max(0,box.bottom-innerHeight+12))
+    if(amount)window.scrollBy(0,amount)
+  }
+  return left!==area.scrollLeft || top!==scrollY
+}
+
 // A grip is also a menu button. Delay the move until the pointer has
 // travelled four points. A cancelled drag must not turn into a click.
 export function tableDrag(layer,editor){
@@ -59,21 +82,7 @@ export function tableDrag(layer,editor){
     frame=0
     if(!press?.moving || press.outside)return
     const {x,y,cell,axis}=press
-    const area=cell.closest('.table-wrap')
-    const rect=area.getBoundingClientRect()
-    const vertical=axis==='row'
-    const offset=vertical?y:x-rect.left
-    const size=vertical?innerHeight:rect.width
-    const edge=Math.min(36,size/5)
-    const delta=Math.min(0,offset-edge)+Math.max(0,offset-size+edge)
-    if(!delta)return
-    const before=vertical?scrollY:area.scrollLeft
-    let amount=Math.sign(delta)*Math.min(20,Math.ceil(Math.abs(delta)/2))
-    if(vertical)amount=amount<0?Math.max(amount,Math.min(0,rect.top-12)):
-      Math.min(amount,Math.max(0,rect.bottom-innerHeight+12))
-    if(vertical)window.scrollBy(0,amount)
-    else area.scrollLeft+=amount
-    if((vertical?scrollY:area.scrollLeft)!==before){
+    if(cell.isConnected && scrollTable(cell.closest('.table-wrap'),x,y,axis)){
       target()
       frame=requestAnimationFrame(scroll)
     }
