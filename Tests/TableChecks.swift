@@ -68,6 +68,59 @@ import WebKit
         await undo()
         try await focusCell()
         await Capture.window(win,name:"表格操作",root:folder,app:app)
+        let coords=try await evaluate(doc,"""
+          (()=>{
+            const from=document.querySelector('.col-grip').getBoundingClientRect()
+            const target=document.querySelector('tr th:last-child').getBoundingClientRect()
+            return [from.x+from.width/2,from.y+from.height/2,target.left-5]
+          })()
+        """)
+        guard let points=coords as? [NSNumber],points.count==3 else {throw FileFailure("无法定位列手柄")}
+        let x=points[0].doubleValue,y=points[1].doubleValue,end=points[2].doubleValue
+        // The isolated app is in the background. Deliver only to its own web
+        // view, so AppKit does not consume the first click activating a window.
+        func columnEvent(_ kind:NSEvent.EventType,_ at:CGFloat) async throws {
+            let p=web.convert(.init(x:at,y:web.isFlipped ? y:web.bounds.height-y),to:nil)
+            guard let event=NSEvent.mouseEvent(with:kind,location:p,modifierFlags:[],
+                timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:win.windowNumber,context:nil,
+                eventNumber:1,clickCount:1,pressure:kind == .leftMouseUp ? 0:1) else {throw FileFailure("无法创建表格拖动事件")}
+            switch kind {
+            case .leftMouseDown:web.mouseDown(with:event)
+            case .leftMouseDragged:web.mouseDragged(with:event)
+            case .leftMouseUp:web.mouseUp(with:event)
+            default:break
+            }
+            await settle(0.05)
+        }
+        try await columnEvent(.leftMouseDown,x)
+        for i in 1...8 {try await columnEvent(.leftMouseDragged,x+(end-x)*Double(i)/8)}
+        let moving=try await js("""
+          const card=document.querySelector('.table-drag-preview')
+          const band=document.querySelector('.table-source').getBoundingClientRect()
+          const line=document.querySelector('.table-marker').getBoundingClientRect()
+          const last=document.querySelector('tr th:last-child').getBoundingClientRect()
+          return !card.hidden && card.textContent==='共 1 列' && band.height===10 &&
+            Math.abs(line.left+1-last.left)<1 && line.height>=last.height
+        """)
+        check(moving && doc.text==original,"原生拖动时显示列数、原位和落点，松手前不改文稿")
+        // WebKit pauses animations at frame zero in a hidden QA window.
+        // Capture the settled overlay after checking the actual drag above.
+        let visible=try await js("""
+          const ui=document.querySelector('.table-tools'),card=ui.querySelector('.table-drag-preview')
+          if(document.hidden)for(const a of ui.getAnimations({subtree:true}))a.finish()
+          return [ui,card].every(el=>getComputedStyle(el).opacity==='1' && el.getBoundingClientRect().width>0)
+        """)
+        check(visible,"拖动卡片与原位置高亮可见")
+        let config=WKSnapshotConfiguration()
+        config.rect=NSRect(x:0,y:0,width:web.bounds.width,height:min(web.bounds.height,430))
+        let snap=try await web.takeSnapshot(configuration:config)
+        Capture.writeImage(snap,at:folder.appendingPathComponent("表格拖动.png"))
+        try await columnEvent(.leftMouseUp,end)
+        await settle(0.35)
+        check(doc.text.contains("| 模块 | 本周进展 | 负责人 | 完成度 |") &&
+            doc.text.contains("| :--- | --- | :---: | ---: |"),"松手后按预览位置移动，列对齐一起移动")
+        await undo()
+        try await focusCell()
         for axis in ["row","col"] {
             let title=axis=="row" ? "插入行":"插入列"
             let preview=try await js("""

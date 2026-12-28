@@ -25,6 +25,7 @@ export function tableRange(article,editor){
     menu.close()
     overlay.hidden=true
     root.removeAttribute('data-table-range')
+    editor.change(null)
   }
   function draw(){
     frame=0
@@ -43,11 +44,14 @@ export function tableRange(article,editor){
     const bottom=Math.max(anchor.parentElement.rowIndex,head.parentElement.rowIndex)
     const left=Math.min(anchor.cellIndex,head.cellIndex),right=Math.max(anchor.cellIndex,head.cellIndex)
     menu.close()
-    editor.closeOthers()
     const start=table.rows[top].cells[left],end=table.rows[bottom].cells[right]
-    range={anchor,head,start,end,table,left,top,rows:bottom-top+1,cols:right-left+1}
+    const rows=bottom-top+1,cols=right-left+1
+    const fullWidth=cols===table.rows[0].cells.length,fullHeight=rows===table.rows.length
+    const axis=fullWidth===fullHeight?null:fullWidth?'row':'col'
+    range={anchor,head,start,end,table,left,top,rows,cols,axis,whole:fullWidth && fullHeight}
     root.setAttribute('data-table-range','')
     overlay.setAttribute('aria-label','已选 '+range.rows+' 行 '+range.cols+' 列')
+    editor.change(axis?range:null)
     draw()
   }
   function inside(cell){
@@ -73,12 +77,12 @@ export function tableRange(article,editor){
     editor.perform(start,action,{rows,cols})
   }
   function remove(){
-    const {table,rows,cols}=range
-    const fullWidth=cols===table.rows[0].cells.length,fullHeight=rows===table.rows.length
-    if(fullWidth && fullHeight)run('delete-table')
-    else if(fullWidth)run('row-delete')
-    else if(fullHeight)run('col-delete')
+    if(range.whole)run('delete-table')
+    else if(range.axis)run(range.axis+'-delete')
     else run('cell-clear')
+  }
+  function open(point,keyboard=false){
+    if(range)menu.open(range.start,'range',point,keyboard,range)
   }
   function stop(event){
     event.preventDefault()
@@ -87,6 +91,10 @@ export function tableRange(article,editor){
   window.addEventListener('pointerdown',event=>{
     secondary=false
     if(menu.contains(event.target))return
+    if(range?.axis && event.target.closest('.table-tools .'+range.axis+'-grip')){
+      menu.close()
+      return
+    }
     const cell=event.target.closest('td,th')
     if(event.button===2 || event.ctrlKey){
       if(inside(cell)){secondary=true;stop(event)}
@@ -110,10 +118,10 @@ export function tableRange(article,editor){
     if(!range || !inside(e.target.closest('td,th')))return
     stop(e)
     if(!getSelection().isCollapsed)getSelection().collapseToEnd()
-    menu.open(range.start,'range',{x:e.clientX,y:e.clientY},false,range)
+    open({x:e.clientX,y:e.clientY})
   },true)
   window.addEventListener('keydown',e=>{
-    if(!range || !editor.enabled() || e.isComposing)return
+    if(!range || !editor.enabled() || e.isComposing || root.dataset.moving==='table')return
     if(menu.visible() && menu.key(e)){stop(e);return}
     const {anchor,head,table}=range
     const key=e.key.toLowerCase()
@@ -123,7 +131,7 @@ export function tableRange(article,editor){
     }else if(['Backspace','Delete'].includes(e.key))remove()
     else if(e.altKey && e.key==='Enter' || e.shiftKey && e.key==='F10'){
       const r=head.getBoundingClientRect()
-      menu.open(range.start,'range',{x:r.left,y:r.bottom},true,range)
+      open({x:r.left,y:r.bottom},true)
     }else if((e.metaKey || e.ctrlKey) && (key==='c' || key==='x')){
       run('cell-copy')
       if(key==='x')run('cell-clear')
@@ -174,5 +182,5 @@ export function tableRange(article,editor){
     })
   })
   article.addEventListener('compositionstart',reset)
-  return {reset,active:()=>!!range}
+  return {reset,open,blocksTools:()=>!!range && !range.axis}
 }

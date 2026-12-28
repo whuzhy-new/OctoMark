@@ -107,11 +107,11 @@ export function readingEditor(article,send,onChange,compatible,typeset,sourceTex
   const cells=tableRange(article,{
     enabled:()=>!!runs && !composition && !selection.wide(),
     perform:tableAction,copy:value=>send('copyCells',{version,value}),paste:pasteCells,
-    closeOthers:()=>{tools.reset();tables.reset()}
+    change:group=>{tools.reset();tables.setGroup(group)}
   })
   const tables=tableTools(article,{
-    enabled:()=>!!runs && !composition && !selection.wide() && !cells.active(),
-    perform:tableAction,closeOthers:tools.reset
+    enabled:()=>!!runs && !composition && !selection.wide() && !cells.blocksTools(),
+    perform:tableAction,closeOthers:tools.reset,openGroup:cells.open
   })
   function focusHost(el,at,end=at){
     if(!el?.isConnected || !el.isContentEditable)return

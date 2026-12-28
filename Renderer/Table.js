@@ -79,8 +79,8 @@ function writeRow(item,prefix){
   const body=item.cells.map(v=>v.endsWith('\\')?v+' ':v).join('|')
   return prefix+'|'+body+'|'
 }
-function move(items,from,to){
-  items.splice(to,0,items.splice(from,1)[0])
+function move(items,from,to,count){
+  items.splice(to,0,...items.splice(from,count))
 }
 function removeTable(source,{start,end}){
   const before=source.slice(0,start),after=source.slice(end)
@@ -141,16 +141,16 @@ export function changeTable(source,parse,position,action,value){
     width-=nc
     col=Math.min(col,width-1)
   }else if(['row-move','row-up','row-down'].includes(action)){
-    const to=action==='row-move'?value:row+(action==='row-up'?-1:1)
-    if(!Number.isInteger(to) || to<0 || to>=rows.length || to===row)return null
-    move(rows,row,to)
+    const to=action==='row-move'?value?.to??value:row+(action==='row-up'?-1:1)
+    if(!Number.isInteger(to) || to<0 || to+nr>rows.length || to===row)return null
+    move(rows,row,to,nr)
     row=to
   }else if(['col-move','col-prev','col-next'].includes(action)){
-    const to=action==='col-move'?value:col+(action==='col-prev'?-1:1)
-    if(!Number.isInteger(to) || to<0 || to>=width || to===col)return null
+    const to=action==='col-move'?value?.to??value:col+(action==='col-prev'?-1:1)
+    if(!Number.isInteger(to) || to<0 || to+nc>width || to===col)return null
     for(const item of every){
       materialize(item,width)
-      move(item.cells,col,to)
+      move(item.cells,col,to,nc)
     }
     col=to
   }else if(Object.hasOwn(alignments,action)){
