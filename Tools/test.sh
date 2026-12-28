@@ -26,6 +26,10 @@ if [[ "${1:-}" == "motion" || "${1:-}" == "tour" ]]; then
     run_qa reduced "MOTION PASS" --motion --reduce-motion
 fi
 if [[ "${1:-}" == "motion" ]]; then exit 0; fi
+if [[ "${1:-}" == "tables" || "${1:-}" == "tour" ]]; then
+    run_qa tables "TABLES PASS" --test --tables
+fi
+if [[ "${1:-}" == "tables" ]]; then exit 0; fi
 run_qa integration "INTEGRATION PASS" --test
 if [[ "${1:-}" == "tour" ]]; then
     run_qa lists "LISTS PASS" --test --lists

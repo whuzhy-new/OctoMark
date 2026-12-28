@@ -13,7 +13,7 @@ sdk="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
 sources=(Sources/*.swift)
 options=(-Onone)
 if [[ "$variant" == "qa" ]]; then
-  sources+=(Tests/QA.swift Tests/Capture.swift Tests/Integration.swift Tests/MotionChecks.swift Tests/ListChecks.swift)
+  sources+=(Tests/QA.swift Tests/Capture.swift Tests/Integration.swift Tests/MotionChecks.swift Tests/ListChecks.swift Tests/TableChecks.swift)
   options+=(-D OCTOMARK_QA)
 else
   options=(-O)

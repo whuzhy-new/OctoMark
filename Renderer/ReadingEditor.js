@@ -1,6 +1,7 @@
 import {markdownInput,blockEnd,unlist,literalInput} from './ReadingMarkdown.js'
 import {readingTools} from './ReadingTools.js'
-import {emptyTable} from './Table.js'
+import {changeTable,clipboardRows,emptyTable} from './Table.js'
+import {tableTools} from './TableTools.js'
 import {render,blockTokens} from './Markdown.js'
 import {indentMarkdown} from './Indent.js'
 import {reorder,insertItem} from './ReadingBlocks.js'
@@ -102,6 +103,10 @@ export function readingEditor(article,send,onChange,compatible,typeset,sourceTex
     announce()
     send('readToolbar',{version,rect})
   },enabled:()=>!!runs && !composition})
+  const tables=tableTools(article,{
+    enabled:()=>!!runs && !composition && !selection.wide(),
+    perform:tableAction,closeOthers:tools.reset
+  })
   function focusHost(el,at,end=at){
     if(!el?.isConnected || !el.isContentEditable)return
     if(document.activeElement!==el)el.focus({preventScroll:true})
@@ -561,28 +566,41 @@ export function readingEditor(article,send,onChange,compatible,typeset,sourceTex
     const at=start+additions.length
     apply(run,next,at,at,ctx.prior??start,typing && start===end, value.includes('\n')?[]:marks,typed)
   }
+  function focusCell(cell,end=false){
+    const host=cell?.querySelector('[data-write][contenteditable]')
+    if(!host)return
+    focusHost(host,end?host.textContent.length:0)
+    host.scrollIntoView({block:'nearest',inline:'nearest'})
+  }
+  function tableAction(cell,action,value){
+    if(!runs || composition || !cell?.isConnected || !article.contains(cell))return false
+    const table=cell.closest('table'),left=table.parentElement.scrollLeft
+    const position={line:+table.dataset.line,row:cell.parentElement.rowIndex,col:cell.cellIndex}
+    const source=sourceText(),edit=changeTable(source,blockTokens,position,action,value)
+    if(!edit)return false
+    const ctx=context()
+    const previous=ctx && cell.contains(active)?ctx.run.start+ctx.run.offsets[ctx.start]:edit.previous
+    record(0,source,edit.text,previous,edit.caret,false)
+    typeset(edit.caret)
+    if(!edit.removed){
+      const next=article.querySelector('table[data-line="'+edit.line+'"]')
+      if(next){
+        next.parentElement.scrollLeft=left
+        focusCell(next.rows[edit.row]?.cells[edit.col],action==='paste')
+      }
+    }else if(!active){
+      const next=[...article.querySelectorAll('[data-write][contenteditable]')].find(el=>runs[+el.dataset.write].start>=edit.caret)
+      if(next)focusHost(next,0)
+      else surface.end()
+    }
+    return true
+  }
   function tableTab(back){
     const cell=active.closest('td,th'),table=cell.closest('table')
     const cells=[...table.querySelectorAll('th,td')]
     const next=cells[cells.indexOf(cell)+(back?-1:1)]
-    if(next){
-      const el=next.querySelector('[data-write][contenteditable]')
-      if(el)focusHost(el,el.textContent.length)
-      return
-    }
-    if(back)return
-    const source=sourceText(),cols=table.rows[0].cells.length
-    const first=+table.dataset.line
-    const token=blockTokens(source).find(t=>t.type==='table_open' && t.map?.[0]===first)
-    if(!token)return
-    const rows=source.split('\n')
-    const end=rows.slice(0,token.map[1]).join('\n').length
-    const prefix=rows[first].match(/^(?:[ \t]*>[ \t]?)*[ \t]*/)[0]
-    const row='\n'+prefix+'|'+'   |'.repeat(cols)
-    const at=end+prefix.length+3
-    const ctx=context()
-    record(end,'',row,ctx.run.start+ctx.run.offsets[ctx.start],at,false)
-    typeset(at)
+    if(next)focusCell(next,true)
+    else if(!back)tableAction(cell,'tab')
   }
   function indentBlock(prior,end,back,wide=false){
     const source=sourceText()
@@ -805,6 +823,14 @@ export function readingEditor(article,send,onChange,compatible,typeset,sourceTex
     event.preventDefault()
     if(!ctx || composition)return
     const text=event.clipboardData?.getData('text/plain')
+    if(ctx.run.table && text?.includes('\t')){
+      const rows=clipboardRows(text)
+      if(rows){
+        const values=rows.map(line=>line.map(value=>inserted(value,[],true).map(c=>c.raw).join('')))
+        tableAction(active.closest('th,td'),'paste',values)
+        return
+      }
+    }
     if(text)replace(ctx,text,false)
     else if(event.isTrusted && !ctx.run.code &&
             [...(event.clipboardData?.items??[])].some(item=>item.type.startsWith('image/'))){
@@ -942,6 +968,7 @@ export function readingEditor(article,send,onChange,compatible,typeset,sourceTex
   function mount(next,rev,caret,source,live=false,length=0,focusEmpty=true){
     column=null
     tools.reset()
+    tables.reset()
     selection.reset()
     clearTimeout(finishTimer)
     cursor.hide()

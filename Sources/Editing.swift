@@ -128,7 +128,7 @@ enum MarkdownEdit {
             let cols = min(max(cols,1),TableSize.columns)
             let count = min(max(rows,1),TableSize.rows)-1
             let names = (1...cols).map { "列 \($0)" }
-            let cell = "| "+Array(repeating:" ",count:cols).joined(separator:" | ")+" |"
+            let cell = "|"+String(repeating:"  |",count:cols)
             let header = reading ? cell:"| "+names.joined(separator:" | ")+" |"
             let rule = "| "+Array(repeating:"---",count:cols).joined(separator:" | ")+" |"
             let table = [header,rule]+Array(repeating:cell,count:count)

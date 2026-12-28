@@ -1,7 +1,7 @@
 // Row and column indices in the editor always refer to visible cells.
 // The Markdown alignment rule is syntax, never a selectable row.
 export function emptyTable(rows=3,columns=3){
-  const row='|'+'   |'.repeat(columns)
+  const row='|'+'  |'.repeat(columns)
   return [row,'|'+' --- |'.repeat(columns),...Array(rows-1).fill(row)].join('\n')
 }
 
@@ -66,10 +66,10 @@ export function tableAt(source,tokens,position){
 }
 
 function blank(width){
-  return {cells:Array(width).fill('   '),changed:true}
+  return {cells:Array(width).fill('  '),changed:true}
 }
 function materialize(item,width){
-  while(item.cells.length<width)item.cells.push('   ')
+  while(item.cells.length<width)item.cells.push('  ')
   item.changed=true
 }
 function writeRow(item,prefix){
@@ -117,7 +117,7 @@ export function changeTable(source,parse,position,action,value){
     const next=action==='col-end'?width:col+Number(action!=='col-left')
     for(const item of every){
       materialize(item,width)
-      const data=action==='col-duplicate'?item.cells[col]:item===rule?' --- ':'   '
+      const data=action==='col-duplicate'?item.cells[col]:item===rule?' --- ':'  '
       item.cells.splice(next,0,data)
     }
     width++
@@ -151,8 +151,8 @@ export function changeTable(source,parse,position,action,value){
   }else if(['row-clear','col-clear','cell-clear'].includes(action)){
     for(const item of action==='col-clear'?rows:[original]){
       materialize(item,width)
-      if(action==='row-clear')item.cells.fill('   ',0,width)
-      else item.cells[col]='   '
+      if(action==='row-clear')item.cells.fill('  ',0,width)
+      else item.cells[col]='  '
     }
   }else if(action==='paste'){
     if(!value?.length || !Array.isArray(value[0]))return null
@@ -162,7 +162,7 @@ export function changeTable(source,parse,position,action,value){
     if(columns>width){
       for(const item of every){
         materialize(item,width)
-        item.cells.splice(width,0,...Array(columns-width).fill(item===rule?' --- ':'   '))
+        item.cells.splice(width,0,...Array(columns-width).fill(item===rule?' --- ':'  '))
       }
       width=columns
     }
@@ -170,7 +170,7 @@ export function changeTable(source,parse,position,action,value){
     for(const [i,line] of value.entries()){
       const item=rows[row+i]
       materialize(item,width)
-      for(const [j,field] of line.entries())item.cells[col+j]=' '+(field||' ')+' '
+      for(const [j,field] of line.entries())item.cells[col+j]=' '+field+' '
     }
     row+=value.length-1
     col+=Math.max(0,value.at(-1).length-1)
@@ -207,4 +207,31 @@ export function changeTable(source,parse,position,action,value){
   const mapped=tableLine(lines[index],row===0,tokens[check+4]?.content)
   const caret=start+lines.slice(0,index).reduce((a,v)=>a+v.length+1,0)+offset(mapped,col)
   return {text,caret,previous:model.caret,line:first,row,col}
+}
+
+// Spreadsheet clipboard text uses TSV with CSV-style quoting for embedded
+// newlines and tabs. A normal multiline paste stays in one Markdown cell.
+export function clipboardRows(text){
+  if(!text?.includes('\t'))return null
+  text=text.replace(/\r\n?/g,'\n').replaceAll('\0','').replace(/\n$/,'')
+  const rows=[[]]
+  let current='',quoted=false,closed=false,count=0
+  for(let i=0;i<=text.length;i++){
+    const c=text[i]
+    if(quoted){
+      if(c==='"'){
+        if(text[i+1]==='"'){current+='"';i++}
+        else {quoted=false;closed=true}
+      }else if(c==null)return null
+      else current+=c
+    }else if(c==null || c==='\t' || c==='\n'){
+      if(++count>limit)return null
+      rows.at(-1).push(current)
+      current='';closed=false
+      if(c==='\n')rows.push([])
+    }else if(closed)return null
+    else if(!current && c==='"')quoted=true
+    else current+=c
+  }
+  return rows.some(row=>row.length>1)?rows:null
 }

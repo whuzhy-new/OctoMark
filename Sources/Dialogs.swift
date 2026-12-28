@@ -175,7 +175,7 @@ struct TableDialog:View {
         .buttonStyle(.plain).focusEffectDisabled()
         .onHover { if $0 {preview=pick} }
         .accessibilityLabel("插入 \(row) 行 \(column) 列，含表头")
-        .accessibilityIdentifier("table.size.\(row).\(column)")
+        .listRowID("table.size.\(row).\(column)")
     }
 }
 

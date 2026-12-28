@@ -209,7 +209,8 @@ export function readingTools(article,editor){
     handle.hidden=false
     handle.style.left=Math.max(0,rect.left-handle.offsetWidth-3)+'px'
     const height=Math.min(rect.bottom-rect.top,parseFloat(getComputedStyle(block).lineHeight)||handle.offsetHeight)
-    handle.style.top=Math.max(0,rect.top+(height-handle.offsetHeight)/2)+'px'
+    const top=block.matches('table')?rect.top-handle.offsetHeight+3:rect.top+(height-handle.offsetHeight)/2
+    handle.style.top=Math.max(0,top)+'px'
   })
   document.addEventListener('pointerdown',e=>{
     if(popup.contains(e.target)||handle.contains(e.target))return

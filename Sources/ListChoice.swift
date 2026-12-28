@@ -166,7 +166,7 @@ extension View {
     @ViewBuilder func listRowID(_ id:String) -> some View {
         #if OCTOMARK_QA
         accessibilityIdentifier(id).background {
-            if ProcessInfo.processInfo.arguments.contains("--lists") {
+            if ProcessInfo.processInfo.arguments.contains("--lists") || ProcessInfo.processInfo.arguments.contains("--tables") {
                 TestRow(id:id).allowsHitTesting(false)
             }
         }

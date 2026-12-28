@@ -1,0 +1,104 @@
+#if OCTOMARK_QA
+import AppKit
+import WebKit
+
+@MainActor extension Integration {
+    func tableChecks() async throws {
+        let url=folder.appendingPathComponent("项目排期.md")
+        let original="""
+        ## 项目排期
+
+        | 模块 | 负责人 | 本周进展 | 完成度 |
+        | :--- | :---: | --- | ---: |
+        | **编辑器** | 陈言 | 快捷插入、拖动排序 | 85% |
+        | 文档导出 | 周雨 | 支持 `PDF` 与 HTML | 95% |
+        | 阅读模式 | 潘月 | 兼容引用、列表中的表格<br>优化单元格换行 | 70% |
+        | 主题 | 李然 | [交互评审](https://example.com) | 60% |
+
+        下一步，逐项核对交付范围。
+        """
+        try original.replacingOccurrences(of:"\n",with:"\r\n").write(to:url,atomically:true,encoding:.utf8)
+        guard let doc=app.open(url,mode:.read) else {throw FileFailure("无法打开表格样本")}
+        await settle(0.7)
+        guard let web=doc.reader?.web,let win=web.window else {throw FileFailure("阅读表格窗口缺失")}
+        win.makeFirstResponder(web)
+        func js(_ script:String) async throws -> Bool {
+            let value=try await evaluate(doc,"(()=>{"+script+"})()")
+            await settle(0.2)
+            return (value as? Bool)==true
+        }
+        func focusCell() async throws {
+            let ok=try await js("""
+            const host=document.querySelector('table').rows[2].cells[1].querySelector('[data-write]')
+            host.focus({preventScroll:true})
+            getSelection().collapse(host,0)
+            return !!document.querySelector('.table-tools:not([hidden]) .col-grip:not([hidden])')
+            """)
+            check(ok,"打开旧文稿后可直接点进单元格")
+        }
+        func undo() async {
+            app.performHistory(redo:false)
+            await settle(0.48)
+            check(doc.text==original,"单步撤销后原文一致")
+        }
+        try await focusCell()
+        check(doc.selection.location==(original as NSString).range(of:"周雨").location,"原生选区定位到正确单元格")
+        await Capture.window(win,name:"表格操作",root:folder,app:app)
+        let opened=try await js("""
+          document.querySelector('.col-grip').click()
+          return document.querySelector('.table-menu [aria-checked=true]')?.dataset.action==='align-center'
+        """)
+        check(opened,"列手柄显示当前对齐")
+        await Capture.window(win,name:"表格列菜单",root:folder,app:app)
+        _=try await js("document.querySelector('[data-action=col-right]').click();return true")
+        check(doc.text.contains("| 模块 | 负责人 |  | 本周进展 | 完成度 |"),"通过列菜单插入空列")
+        check(doc.text.contains("表格<br>优化") && doc.text.contains("[交互评审](https://example.com)"),"原有换行与链接保留")
+        let target=try await js("return document.activeElement.closest('td')?.cellIndex===2")
+        check(target,"插入后可直接输入")
+        await undo()
+        app.performHistory(redo:true);await settle()
+        check(doc.text.contains("| 模块 | 负责人 |  | 本周进展 |"),"重做恢复新列")
+        await undo()
+        try await focusCell()
+        app.tableAction("row-below");await settle()
+        check(doc.mode == .read && doc.text.contains("95% |\n|  |  |  |  |\n| 阅读模式"),"阅读模式下原生菜单在现有行后新增")
+        await undo()
+        try await focusCell()
+        let menu=try await js("""
+            const cell=document.querySelector('table').rows[2].cells[1]
+            const r=cell.getBoundingClientRect()
+            cell.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:r.left+20,clientY:r.bottom}))
+            return !!document.querySelector('.table-menu')
+        """)
+        check(menu,"右键单元格显示结构操作")
+        _=try await js("document.querySelector('[data-action=row-delete]').click();return true")
+        check(!doc.text.contains("周雨") && doc.text.contains("陈言") && doc.text.contains("潘月"),"右键只删除目标行")
+        await undo()
+        try await focusCell()
+        app.modal = .table
+        await settle(0.68)
+        guard let sheet=win.attachedSheet else {throw FileFailure("没有表格插入窗口")}
+        await Capture.window(sheet,name:"表格选格",root:folder,app:app)
+        try await click("table.size.2.4",in:sheet)
+        await settle(0.48)
+        let inserted=try await js("const t=document.querySelectorAll('table');return t.length===2 && t[1].rows.length===2 && t[1].rows[0].cells.length===4")
+        check(inserted && doc.text.contains("文档导出 | 周雨 | 支持"),"插入新表格时不切断已有表格，行数包含表头")
+        await undo()
+        app.setMode(.split);await settle(0.6)
+        guard let editor=doc.editor else {throw FileFailure("没有分屏编辑器")}
+        let at=(original as NSString).range(of:"周雨").location
+        editor.select(.init(location:at,length:0));await settle(0.1)
+        app.tableAction("col-next");await settle()
+        check(doc.text.contains("| 模块 | 本周进展 | 负责人 | 完成度 |") && doc.text.contains("| :--- | --- | :---: | ---: |"),"分屏移动列时对齐跟随")
+        await undo()
+        app.setMode(.edit);await settle(0.5)
+        doc.editor?.select(.init(location:at,length:0));await settle(0.1)
+        app.tableAction("align-right");await settle()
+        check(doc.text==original.replacingOccurrences(of:":---:",with:"---:"),"源码模式只改目标列的对齐标记")
+        check(app.save(doc),"保存修改后的文稿")
+        let saved=try String(contentsOf:url,encoding:.utf8)
+        check(saved==doc.text.replacingOccurrences(of:"\n",with:"\r\n"),"保存保留 CRLF 换行、其他段落和所有行内格式")
+        await undo()
+    }
+}
+#endif

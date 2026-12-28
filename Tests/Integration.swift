@@ -49,6 +49,12 @@ final class Integration {
         check(title?.contains("OctoMark") == true,"首次载入标题")
         let pixels = try await evaluate(d,"document.images[0].naturalWidth") as? Int
         check((pixels ?? 0)>900,"文稿目录相对图片")
+        if ProcessInfo.processInfo.arguments.contains("--tables") {
+            try await tableChecks()
+            if !failures.isEmpty {throw FileFailure(failures.joined(separator:" | "))}
+            print("TABLES PASS",successes)
+            return
+        }
         if ProcessInfo.processInfo.arguments.contains("--lists") {
             do { try await listChecks() }
             catch {
