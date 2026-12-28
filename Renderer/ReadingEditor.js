@@ -2,6 +2,7 @@ import {markdownInput,blockEnd,unlist,literalInput} from './ReadingMarkdown.js'
 import {readingTools} from './ReadingTools.js'
 import {changeTable,clipboardRows,emptyTable} from './Table.js'
 import {tableTools} from './TableTools.js'
+import {tableRange} from './TableRange.js'
 import {render,blockTokens} from './Markdown.js'
 import {indentMarkdown} from './Indent.js'
 import {reorder,insertItem} from './ReadingBlocks.js'
@@ -103,8 +104,13 @@ export function readingEditor(article,send,onChange,compatible,typeset,sourceTex
     announce()
     send('readToolbar',{version,rect})
   },enabled:()=>!!runs && !composition})
-  const tables=tableTools(article,{
+  const cells=tableRange(article,{
     enabled:()=>!!runs && !composition && !selection.wide(),
+    perform:tableAction,copy:value=>send('copyCells',{version,value}),paste:pasteCells,
+    closeOthers:()=>{tools.reset();tables.reset()}
+  })
+  const tables=tableTools(article,{
+    enabled:()=>!!runs && !composition && !selection.wide() && !cells.active(),
     perform:tableAction,closeOthers:tools.reset
   })
   function focusHost(el,at,end=at){
@@ -595,6 +601,18 @@ export function readingEditor(article,send,onChange,compatible,typeset,sourceTex
     }
     return true
   }
+  function pasteCells(cell,text,rows=1,cols=1){
+    const source=clipboardRows(text)
+    const encode=value=>inserted(value,[],true).map(c=>c.raw).join('')
+    if(source){
+      tableAction(cell,'paste',source.map(line=>line.map(encode)))
+    }else {
+      if(rows===1 && cols===1)return false
+      const value=encode(text.replace(/\r\n?/g,'\n').replaceAll('\0',''))
+      tableAction(cell,'paste',Array.from({length:rows},()=>Array(cols).fill(value)))
+    }
+    return true
+  }
   function tableTab(back){
     const cell=active.closest('td,th'),table=cell.closest('table')
     const cells=[...table.querySelectorAll('th,td')]
@@ -823,14 +841,7 @@ export function readingEditor(article,send,onChange,compatible,typeset,sourceTex
     event.preventDefault()
     if(!ctx || composition)return
     const text=event.clipboardData?.getData('text/plain')
-    if(ctx.run.table && text?.includes('\t')){
-      const rows=clipboardRows(text)
-      if(rows){
-        const values=rows.map(line=>line.map(value=>inserted(value,[],true).map(c=>c.raw).join('')))
-        tableAction(active.closest('th,td'),'paste',values)
-        return
-      }
-    }
+    if(ctx.run.table && text?.includes('\t') && pasteCells(active.closest('th,td'),text))return
     if(text)replace(ctx,text,false)
     else if(event.isTrusted && !ctx.run.code &&
             [...(event.clipboardData?.items??[])].some(item=>item.type.startsWith('image/'))){
@@ -968,6 +979,7 @@ export function readingEditor(article,send,onChange,compatible,typeset,sourceTex
   function mount(next,rev,caret,source,live=false,length=0,focusEmpty=true){
     column=null
     tools.reset()
+    cells.reset()
     tables.mount()
     selection.reset()
     clearTimeout(finishTimer)

@@ -83,6 +83,7 @@ for(const engine of engines){
       window.webkit={messageHandlers:{documentEvent:{postMessage(e){
         const m=model
         if(e.type==='writing')m.selection=e
+        if(e.type==='copyCells')m.clipboard=e.value
         if(e.type==='readEdit'){
           const {location:pos,old,value,caret,literal}=e
           if(e.version!==m.rev || e.sequence!==++m.seq || m.text.slice(pos,pos+old.length)!==old)

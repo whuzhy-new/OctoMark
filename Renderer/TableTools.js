@@ -248,5 +248,5 @@ export function tableTools(article,editor){
   window.addEventListener('resize',changed)
   window.addEventListener('blur',reset)
   window.addEventListener('focus',()=>{if(focused())show(focused())})
-  return {mount(){reset();hasTables=!!article.querySelector('table')}}
+  return {reset,mount(){reset();hasTables=!!article.querySelector('table')}}
 }

@@ -108,16 +108,22 @@ struct LinkDialog:View {
 
 struct TableDialog:View {
     @ObservedObject var app:Workspace
-    @State private var rows = 3
-    @State private var cols = 3
+    @State private var rows = "3"
+    @State private var cols = "3"
+    @FocusState private var rowFocus:Bool
+    @FocusState private var colFocus:Bool
     @State private var preview:Size?
     private struct Size:Equatable {
         let rows:Int
         let columns:Int
     }
-    private var size:Size {preview ?? Size(rows:rows,columns:cols)}
+    private var size:Size {preview ?? Size(rows:Int(rows) ?? 0,columns:Int(cols) ?? 0)}
+    private var valid:Bool {
+        (1...TableSize.rows).contains(size.rows) && (1...TableSize.columns).contains(size.columns)
+    }
     private func insert(_ size:Size) {
-        guard app.modal == .table else {return}
+        guard app.modal == .table,(1...TableSize.rows).contains(size.rows),
+              (1...TableSize.columns).contains(size.columns) else {return}
         app.modal=nil
         app.format(.table(size.rows,size.columns))
     }
@@ -126,9 +132,8 @@ struct TableDialog:View {
             HStack {
                 Text("插入表格").font(.headline)
                 Spacer()
-                Text("\(size.rows) 行 × \(size.columns) 列")
+                Text(valid ? "\(size.rows) 行 × \(size.columns) 列":"1–\(TableSize.rows) 行 × 1–\(TableSize.columns) 列")
                     .monospacedDigit().fontWeight(.medium).foregroundStyle(Brand.accent)
-                    .accessibilityLabel("\(size.rows) 行 \(size.columns) 列，含表头")
             }
             Grid(horizontalSpacing:0,verticalSpacing:0) {
                 ForEach(1...6,id:\.self) { i in
@@ -140,26 +145,42 @@ struct TableDialog:View {
                 }
             }.onHover {if !$0 {preview=nil}}
             HStack {
-                Stepper("行数 \(size.rows)",value:$rows,in:1...TableSize.rows).fixedSize()
+                dimension("行数",$rows,preview?.rows,TableSize.rows,$rowFocus)
                 Spacer()
-                Stepper("列数 \(size.columns)",value:$cols,in:1...TableSize.columns).fixedSize()
+                dimension("列数",$cols,preview?.columns,TableSize.columns,$colFocus)
             }.monospacedDigit()
-            CommitBar(label:"插入") {insert(size)}
+            CommitBar(label:"插入",disabled:!valid) {insert(size)}
         }
         .frame(width:8*38)
         .padding(Brand.sheetPadding)
         .onMoveCommand { direction in
             let current=size
             preview=nil
-            rows=current.rows
-            cols=current.columns
+            guard !rowFocus && !colFocus else {return}
+            rows=String(current.rows)
+            cols=String(current.columns)
             switch direction {
-            case .left: cols=max(1,cols-1)
-            case .right: cols=min(TableSize.columns,cols+1)
-            case .down: rows=min(TableSize.rows,rows+1)
-            case .up: rows=max(1,rows-1)
+            case .left: cols=String(max(1,current.columns-1))
+            case .right: cols=String(min(TableSize.columns,current.columns+1))
+            case .down: rows=String(min(TableSize.rows,current.rows+1))
+            case .up: rows=String(max(1,current.rows-1))
             @unknown default: break
             }
+        }
+    }
+    private func dimension(_ label:String,_ text:Binding<String>,_ hover:Int?,_ limit:Int,
+                           _ focus:FocusState<Bool>.Binding)->some View {
+        let value=Binding<Int>(get:{min(limit,max(1,Int(text.wrappedValue) ?? 1))},
+                               set:{text.wrappedValue=String($0)})
+        let display=Binding<String>(get:{hover.map(String.init) ?? text.wrappedValue},
+                                    set:{preview=nil;text.wrappedValue=$0.filter(\.isNumber)})
+        return HStack(spacing:6){
+            Text(label)
+            TextField(label,text:display)
+                .multilineTextAlignment(.center).paperField(focus).frame(width:54)
+                .accessibilityLabel(label).listRowID("table."+label)
+                .onSubmit {if valid {insert(size)}}
+            Stepper(label,value:value,in:1...limit).labelsHidden().fixedSize()
         }
     }
     private func cell(_ row:Int,_ column:Int)->some View {

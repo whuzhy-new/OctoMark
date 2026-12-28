@@ -44,7 +44,7 @@ extension Workspace {
                 .init("版本历史","clock.arrow.circlepath"){self.modal = .history},
                 .init("在 Finder 中显示","folder"){self.reveal(d.url)},
                 .init("插入图片","photo"){self.pickImage(d)},
-                .init("插入表格","tablecells"){self.modal = .table},
+                .init("插入表格","tablecells","⌥⌘T"){self.modal = .table},
                 .init("插入代码块","chevron.left.forwardslash.chevron.right"){self.format(.codeBlock)},
                 .init("插入公式","function"){self.format(.math)},
                 .init("导出 PDF","doc.richtext"){self.export(d,as:.pdf)},

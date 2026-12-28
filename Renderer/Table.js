@@ -105,32 +105,40 @@ export function changeTable(source,parse,position,action,value){
   let {row,col,width}=model
   const prefix=rows[0].prefix
   const bodyPrefix=rule.prefix
+  const header=rows[0]
   const original=rows[row]
   const every=[rule,...rows]
+  const nr=value?.rows??1,nc=value?.cols??1
+  if(!Number.isInteger(nr) || !Number.isInteger(nc) || nr<1 || nc<1 || row+nr>rows.length || col+nc>width)return null
   if(action==='delete-table')return {...removeTable(source,model),previous:model.caret}
   if(rowInserts.includes(action)){
     const duplicate=action==='row-duplicate'
-    row=action==='row-end'||action==='tab'?rows.length:row+Number(action!=='row-above')
+    row=action==='row-end'||action==='tab'?rows.length:row+(action==='row-above'?0:nr)
     if(action==='tab')col=0
-    rows.splice(row,0,duplicate?{...original,cells:[...original.cells]}:blank(width))
+    if(duplicate)rows.splice(row,0,original===header?{cells:[...original.cells],changed:true}:{...original,cells:[...original.cells]})
+    else {
+      if(nr*width>limit)return null
+      rows.splice(row,0,...Array.from({length:nr},()=>blank(width)))
+    }
   }else if(colInserts.includes(action)){
-    const next=action==='col-end'?width:col+Number(action!=='col-left')
+    const next=action==='col-end'?width:col+(action==='col-left'?0:nc)
+    if(nc*rows.length>limit)return null
     for(const item of every){
       materialize(item,width)
       const data=action==='col-duplicate'?item.cells[col]:item===rule?' --- ':'  '
-      item.cells.splice(next,0,data)
+      item.cells.splice(next,0,...Array(nc).fill(data))
     }
-    width++
+    width+=nc
     col=next
-  }else if(action==='row-delete' && rows.length>1){
-    rows.splice(row,1)
+  }else if(action==='row-delete' && rows.length>nr){
+    rows.splice(row,nr)
     row=Math.min(row,rows.length-1)
-  }else if(action==='col-delete' && width>1){
+  }else if(action==='col-delete' && width>nc){
     for(const item of every){
       materialize(item,width)
-      item.cells.splice(col,1)
+      item.cells.splice(col,nc)
     }
-    width--
+    width-=nc
     col=Math.min(col,width-1)
   }else if(['row-move','row-up','row-down'].includes(action)){
     const to=action==='row-move'?value:row+(action==='row-up'?-1:1)
@@ -146,13 +154,13 @@ export function changeTable(source,parse,position,action,value){
     }
     col=to
   }else if(Object.hasOwn(alignments,action)){
-    rule.cells[col]=rule.cells[col].replace(/:?-+:?/,alignments[action])
+    for(let i=col;i<col+nc;i++)rule.cells[i]=rule.cells[i].replace(/:?-+:?/,alignments[action])
     rule.changed=true
   }else if(['row-clear','col-clear','cell-clear'].includes(action)){
-    for(const item of action==='col-clear'?rows:[original]){
+    for(const item of action==='col-clear'?rows:rows.slice(row,row+nr)){
       materialize(item,width)
       if(action==='row-clear')item.cells.fill('  ',0,width)
-      else item.cells[col]='  '
+      else item.cells.fill('  ',col,col+nc)
     }
   }else if(action==='paste'){
     if(!value?.length || !Array.isArray(value[0]))return null
@@ -187,7 +195,10 @@ export function changeTable(source,parse,position,action,value){
       width+=extra
     }else materialize(rows[0],width)
   }
-  const lines=rows.map((item,i)=>writeRow(item,!i?prefix:item.prefix===prefix || item.prefix==null?bodyPrefix:item.prefix))
+  const lines=rows.map((item,i)=>{
+    if(i===0)return writeRow(item,prefix)
+    return writeRow(item,item===header?bodyPrefix:item.prefix??bodyPrefix)
+  })
   lines.splice(1,0,writeRow(rule,bodyPrefix))
   const text=source.slice(0,start)+lines.join('\n')+source.slice(end)
   if(text===source)return null

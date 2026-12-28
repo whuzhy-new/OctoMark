@@ -44,6 +44,26 @@ import WebKit
         try await focusCell()
         check(doc.selection.location==(original as NSString).range(of:"周雨").location,"原生选区定位到正确单元格")
         await Capture.window(win,name:"表格操作",root:folder,app:app)
+        for axis in ["row","col"] {
+            let title=axis=="row" ? "插入行":"插入列"
+            let preview=try await js("""
+              const dot=document.querySelector('.\(axis)-dot[data-index="2"]')
+              dot.dispatchEvent(new PointerEvent('pointerenter'))
+              const box=document.querySelector('.table-wrap').getBoundingClientRect()
+              const line=document.querySelector('.table-marker').getBoundingClientRect()
+              return document.querySelector('.table-tip').textContent==='\(title)' &&
+                Math.abs(\(axis=="row" ? "box.width-line.width":"box.height-line.height"))<1
+            """)
+            check(preview && doc.text==original,title+"悬停预览贯穿整表，不写入原文")
+            _=try await js("document.querySelector('.table-between').click();return true")
+            let focused=try await js("""
+              const cell=document.activeElement.closest('td')
+              return cell.cellIndex===\(axis=="row" ? 1:2) && cell.parentElement.rowIndex===2 && !cell.textContent
+            """)
+            check(focused && doc.text != original,title+"落在预览位置，原光标所在行或列保持不变")
+            await undo()
+            try await focusCell()
+        }
         let opened=try await js("""
           document.querySelector('.col-grip').click()
           return document.querySelector('.table-menu [aria-checked=true]')?.dataset.action==='align-center'
@@ -84,6 +104,22 @@ import WebKit
         let inserted=try await js("const t=document.querySelectorAll('table');return t.length===2 && t[1].rows.length===2 && t[1].rows[0].cells.length===4")
         check(inserted && doc.text.contains("文档导出 | 周雨 | 支持"),"插入新表格时不切断已有表格，行数包含表头")
         await undo()
+        try await focusCell()
+        app.modal = .table
+        await settle(0.65)
+        guard let larger=win.attachedSheet else {throw FileFailure("没有自定义尺寸窗口")}
+        for (label,text) in [("行数","12"),("列数","9")] {
+            try await click("table."+label,in:larger)
+            guard let field=larger.firstResponder as? NSTextView else {throw FileFailure("无法输入"+label)}
+            field.insertText(text,replacementRange:NSRange(location:0,length:field.string.utf16.count))
+            await settle(0.15)
+        }
+        try await listKey(larger,36,"\r")
+        await settle(0.45)
+        let custom=try await js("const t=document.querySelectorAll('table');return t.length===2 && t[1].rows.length===12 && t[1].rows[0].cells.length===9")
+        check(custom,"直接输入 12 行 9 列并按回车，支持超出选格范围")
+        if app.modal != nil {app.modal=nil;await settle()}
+        if doc.text != original {await undo()}
         app.setMode(.split);await settle(0.6)
         guard let editor=doc.editor else {throw FileFailure("没有分屏编辑器")}
         let at=(original as NSString).range(of:"周雨").location

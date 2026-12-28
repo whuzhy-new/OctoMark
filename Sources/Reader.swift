@@ -449,6 +449,9 @@ struct Reader: NSViewRepresentable {
             guard finished == revision else { return }
             doc.track(side:.read,line:line,fraction:data["fraction"] as? Double ?? 0,progress:data["progress"] as? Double ?? 0,sync:prefs.syncScroll)
         case "copy": app.copy(value,message:"代码已复制")
+        case "copyCells":
+            guard token == revision,app.active === doc,doc.mode == .read,!compact else {return}
+            app.copy(value,message:"单元格已复制")
         case "link": app.follow(value,from:doc,wiki:data["wiki"] as? Bool == true)
         case "image":
             if let base64 = value.split(separator:",",maxSplits:1).last, let bytes = Data(base64Encoded:String(base64)), let image = NSImage(data:bytes) {

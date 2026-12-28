@@ -33,6 +33,10 @@ export function readingTools(article,editor){
   handle.hidden=popup.hidden=true
   document.body.append(handle,popup)
   let hovered=null,mode='',index=0,query='',trigger=0,dragging=false,dismissed=false,gridKey
+  let pointerX,pointerY
+  document.addEventListener('pointermove',e=>{
+    pointerX=e.clientX;pointerY=e.clientY
+  })
   function resetGrid(){
     gridKey=null
     popup.classList.remove('table-size')
@@ -91,7 +95,11 @@ export function readingTools(article,editor){
     }
     for(let i=1;i<=6;i++)for(let j=1;j<=8;j++){
       const cell=button('','插入 '+i+' 行 '+j+' 列，含表头')
-      cell.onpointerenter=()=>preview(i,j)
+      // WebKit can fire pointerenter solely because the popup appeared
+      // under a stationary pointer. Do not steal a keyboard preview.
+      cell.onpointermove=e=>{
+        if(pointerX!==e.clientX || pointerY!==e.clientY)preview(i,j)
+      }
       cell.onclick=()=>insert(i,j)
       grid.append(cell)
     }

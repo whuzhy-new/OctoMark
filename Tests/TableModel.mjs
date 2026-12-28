@@ -67,6 +67,9 @@ for(const [prefix,body] of [['',''],['> ','> '],['> > ','> > '],['- ','  '],['1.
 }
 const literal='- 姓名 | 地区\n--- | ---:\n王 | 上海'
 assert.ok(apply(literal,'col-next',null,0).text.startsWith('| 地区|- 姓名 |'))
+const whitespace='甲|乙\n  ---|---\n丙|丁\n  戊|己'
+assert.equal(apply(whitespace,'align-right',null,0).text,'甲|乙\n  |---:|---|\n丙|丁\n  戊|己')
+assert.equal(apply('- | 班级 |\n  | --- |','row-duplicate',null,0).text,'- | 班级 |\n  | --- |\n  | 班级 |')
 const pasted=apply(source,'paste',[['新','右','多一列'],['下','再下','末'],['又一行']])
 assert.ok(pasted.text.includes('| **Poem**<br>诗 | 新 | 右 | 多一列 |'))
 assert.ok(pasted.text.includes('| :---- | :-: | ---: | --- |'))
