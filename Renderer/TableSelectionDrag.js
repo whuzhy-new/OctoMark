@@ -21,9 +21,10 @@ function cellAt({table,area,x,y}){
 export function tableSelectionDrag(editor){
   const root=document.documentElement
   let press=null,frame=0,ignoreClick=false
-  function start(e,cell,anchor=cell){
+  function start(e,cell,anchor=cell,adjust){
     const table=cell.closest('table')
-    press={id:e.pointerId,table,area:table.parentElement,anchor,cell,x:e.clientX,y:e.clientY}
+    press={id:e.pointerId,table,area:table.parentElement,anchor,cell,x:e.clientX,y:e.clientY,adjust}
+    if(adjust)ignoreClick=true
   }
   function end(){
     const last=press
@@ -41,7 +42,7 @@ export function tableSelectionDrag(editor){
   function update(head=cellAt(press)){
     if(head===press.head)return
     press.head=head
-    editor.select(press.anchor,head)
+    editor.select(press.anchor,head,press.adjust)
   }
   function scroll(){
     frame=0
@@ -67,7 +68,7 @@ export function tableSelectionDrag(editor){
       ignoreClick=true
       root.setAttribute('data-selecting-cells','')
       press.table.setPointerCapture(press.id)
-      editor.begin(press.anchor)
+      if(!press.adjust)editor.begin(press.anchor)
     }
     e.preventDefault()
     e.stopImmediatePropagation()

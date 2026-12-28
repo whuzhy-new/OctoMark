@@ -56,13 +56,13 @@ export function tableMenu(perform,highlight){
     button.onclick=()=>perform(action)
     return button
   }
-  function alignment(cell,cols){
+  function alignment(cell,cols,columns){
     const group=document.createElement('div')
     group.className='column-align'
     group.setAttribute('role','group')
     group.setAttribute('aria-label','列对齐')
     const align=c=>c.style.textAlign || c.getAttribute('align') || 'default'
-    const active=Array.from({length:cols},(_,i)=>cell.parentElement.cells[cell.cellIndex+i])
+    const active=Array.from({length:cols},(_,i)=>cell.parentElement.cells[columns?.[i]??cell.cellIndex+i])
       .every(c=>align(c)===align(cell))?align(cell):null
     for(const [key,title] of [['default','默认'],['left','左对齐'],['center','居中对齐'],['right','右对齐']]){
       const b=control('align-'+key,title)
@@ -74,7 +74,7 @@ export function tableMenu(perform,highlight){
     }
     popup.append(group)
   }
-  function open(cell,axis,point,keyboard=false,{rows=1,cols=1}={}){
+  function open(cell,axis,point,keyboard=false,{rows=1,cols=1,columns}={}){
     close()
     kind=axis
     const table=cell.closest('table'),row=cell.parentElement.rowIndex,col=cell.cellIndex
@@ -82,12 +82,12 @@ export function tableMenu(perform,highlight){
     const disabled={'row-up':row===0,'row-down':row===height-1,'col-prev':col===0,'col-next':col===width-1}
     const labels={row:'第 '+(row+1)+' 行',col:'第 '+(col+1)+' 列',cell:'编辑表格',range:rows+' 行 × '+cols+' 列'}
     popup.setAttribute('aria-label',labels[axis])
-    if(axis!=='row')alignment(cell,cols)
+    if(axis!=='row')alignment(cell,cols,columns)
     for(const group of groups[axis]){
       const section=document.createElement('div')
       for(const action of group){
         const [name,icon,rotation]=actions[action]
-        if(axis==='range' && action==='delete-table' && (height!==rows || width!==cols))continue
+        if(axis==='range' && action==='delete-table' && (columns || height!==rows || width!==cols))continue
         if((action==='row-delete' && height===rows) || (action==='col-delete' && width===cols))continue
         const title=axis==='range' && /^(row|col)-/.test(action)?
           name.replace(/[行列]$/,word=>' '+(word==='行'?rows:cols)+' '+word):name
@@ -98,7 +98,7 @@ export function tableMenu(perform,highlight){
         b.append(symbol,title)
         section.append(b)
       }
-      popup.append(section)
+      if(section.childNodes.length)popup.append(section)
     }
     document.body.append(popup)
     popup.scrollTop=0

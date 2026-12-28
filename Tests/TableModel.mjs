@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import MarkdownIt from 'markdown-it'
 import {tableEnd,tableEdit} from '../Renderer/SourceIndent.js'
 import {changeTable,emptyTable,tableAt} from '../Renderer/Table.js'
+import {combine,contains,indices} from '../Renderer/TableAreas.js'
 
 const md=new MarkdownIt()
 function parse(s){
@@ -83,3 +84,29 @@ assert.ok(pasted.text.includes('| **Poem**<br>诗 | 新 | 右 | 多一列 |'))
 assert.ok(pasted.text.includes('| :---- | :-: | ---: | --- |'))
 assert.ok(pasted.text.includes('|  | 又一行 |  |  |'))
 console.log('✓ 已有表格的行列、正文、对齐、光标、引用、列表和源码模式往返')
+
+// Exhaust all pairs of rectangles in a 4x4 grid. Every cell must be covered
+// at most once, including when a cut leaves several disconnected pieces.
+const boxes=[]
+for(let top=0;top<4;top++)for(let left=0;left<4;left++){
+  for(let rows=1;rows<=4-top;rows++)for(let cols=1;cols<=4-left;cols++){
+    boxes.push({top,left,rows,cols})
+  }
+}
+for(const a of boxes)for(const b of boxes)for(const remove of [true,false]){
+  const areas=combine([a],b,remove),xs=new Set(),ys=new Set()
+  for(let r=0;r<4;r++)for(let c=0;c<4;c++){
+    const inside=remove?contains(a,r,c) && !contains(b,r,c):contains(a,r,c) || contains(b,r,c)
+    assert.equal(areas.filter(p=>contains(p,r,c)).length,Number(inside))
+    if(inside){xs.add(c);ys.add(r)}
+  }
+  assert.deepEqual(indices(areas,'row'),[...ys])
+  assert.deepEqual(indices(areas,'col'),[...xs].sort())
+}
+const split={areas:[{top:0,left:0,rows:1,cols:1},{top:2,left:2,rows:1,cols:1}]}
+assert.equal(apply(source,'cell-clear',split).text,source.replace('作品','').replace('乙',''))
+assert.equal(apply(source,'col-delete',split).text,before+'| 作者 |\n| :-: |\n| 张\\|李 |\n| 🚲 |'+after)
+assert.equal(apply(source,'area-paste',split),null)
+assert.equal(apply(source,'area-paste',{...split,data:[['内容']]}).text,source.replace('作品','内容').replace('乙','内容'))
+assert.equal(apply(source,'cell-clear',{areas:[{top:2,left:2,rows:1,cols:2}]}),null)
+console.log('✓ 20,000 组矩形追加、扣除及跨行列批处理')

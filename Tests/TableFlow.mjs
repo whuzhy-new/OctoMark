@@ -40,6 +40,73 @@ export async function tableFlow({page,load,check,key,type,paste,source,eventCoun
     return page.evaluate(()=>model.clipboard)
   }
   const sheet='| A | B | C | D |\n| --- | --- | --- | --- |\n| a1 | b1 | c1 | d1 |\n| a2 | b2 | c2 | d2 |\n| a3 | b3 | c3 | d3 |'
+  const toggle=(r,c)=>cell(r,c).click({modifiers:['Meta']})
+  async function toggleRange(from,to){
+    await page.keyboard.down('Meta')
+    try{await sweep(from,to)}finally{await page.keyboard.up('Meta')}
+  }
+  await check('表格多选 · ⌘ 点选不相邻的格子，再点取消，复制、粘贴和退格跳过间隔',async()=>{
+    await load(sheet)
+    await cell(1,0).click()
+    await toggle(1,2)
+    assert.equal(await copyRange(),'a1\tc1')
+    await toggle(3,2)
+    assert.equal(await copyRange(),'a1\tc1\n\tc3')
+    await toggle(1,2)
+    assert.equal(await copyRange(),'a1\t\n\tc3')
+    await paste('测试')
+    assert.equal(await source(),sheet.replace('a1','测试').replace('c3','测试'))
+    assert.equal(await eventCount(),1)
+    await undo(sheet)
+    await cell(2,1).click();await toggle(2,3)
+    await key('Backspace')
+    assert.equal(await source(),sheet.replace('b2','').replace('d2',''))
+    await undo(sheet)
+    await cell(1,1).click();await toggle(1,2)
+    await toggle(1,2);await toggle(1,1)
+    assert.ok(!await area.isVisible())
+  })
+  await check('表格多选 · ⌘ 拖选与反选，挖去的格子不被清空，再次补齐恢复整块',async()=>{
+    await load(sheet)
+    await sweep([1,0],[3,2])
+    await toggle(2,1)
+    assert.equal(await copyRange(),'a1\tb1\tc1\na2\t\tc2\na3\tb3\tc3')
+    await toggle(2,1)
+    assert.equal(await page.locator('.table-area:visible').count(),1)
+    assert.equal(await copyRange(),'a1\tb1\tc1\na2\tb2\tc2\na3\tb3\tc3')
+    await toggleRange([1,1],[2,2])
+    assert.equal(await copyRange(),'a1\t\t\na2\t\t\na3\tb3\tc3')
+    await key('Delete')
+    assert.deepEqual((await values()).slice(1),[['','b1','c1','d1'],['','b2','c2','d2'],['','','','d3']])
+    await undo(sheet)
+    await sweep([1,0],[2,0]);await toggleRange([1,2],[2,2])
+    await paste('甲\t乙\n丙\t丁')
+    assert.deepEqual((await values()).slice(1,3),[['甲','b1','乙','d1'],['丙','b2','丁','d2']])
+    await undo(sheet)
+  })
+  await check('表格多选 · 不连续的整行和整列一起删除、插入、调整对齐，各可一步撤销',async()=>{
+    const columns=async()=>{
+      await load(sheet)
+      await sweep([0,0],[3,0]);await toggleRange([3,2],[0,2])
+      assert.equal(await copyRange(),'A\tC\na1\tc1\na2\tc2\na3\tc3')
+    }
+    await columns();await key('Delete')
+    assert.deepEqual(await values(),[['B','D'],['b1','d1'],['b2','d2'],['b3','d3']])
+    assert.equal(await eventCount(),1)
+    await undo(sheet)
+    await columns();await key('Alt+Enter')
+    assert.equal(await l('.table-menu [data-action=col-delete]').textContent(),'删除 2 列')
+    await invoke('align-right')
+    assert.equal(await source(),sheet.replace('| --- | --- | --- | --- |','| ---: | --- | ---: | --- |'))
+    await undo(sheet)
+    await columns();await cell(2,2).click({button:'right'});await invoke('col-right')
+    assert.deepEqual((await values())[0],['A','','B','C','','D'])
+    await undo(sheet)
+    await sweep([1,0],[1,3]);await toggleRange([3,0],[3,3])
+    await key('Backspace')
+    assert.deepEqual(await values(),[['A','B','C','D'],['a2','b2','c2','d2']])
+    await undo(sheet)
+  })
   await check('表格鼠标框选 · 竖向、横向、斜向、反向拖动按矩形复制，不串到相邻格',async()=>{
     for(const [from,to,text] of [
       [[1,1],[3,1],'b1\nb2\nb3'],

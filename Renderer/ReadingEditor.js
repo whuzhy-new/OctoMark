@@ -611,10 +611,13 @@ export function readingEditor(article,send,onChange,compatible,typeset,sourceTex
     }
     return true
   }
-  function pasteCells(cell,text,rows,cols){
+  function pasteCells(cell,text,rows,cols,areas){
     const source=clipboardRows(text)
     const encode=value=>inserted(value,[],true).map(c=>c.raw).join('')
-    if(source){
+    if(areas){
+      const data=(source??[[text.replace(/\r\n?/g,'\n').replaceAll('\0','')]]).map(line=>line.map(encode))
+      tableAction(cell,'area-paste',{areas,data})
+    }else if(source){
       tableAction(cell,'paste',source.map(line=>line.map(encode)))
     }else {
       if(!rows || !cols)return false

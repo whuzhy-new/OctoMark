@@ -1,5 +1,6 @@
 import {tableMenu} from './TableMenu.js'
 import {tableSelectionDrag} from './TableSelectionDrag.js'
+import {combine,contains,indices} from './TableAreas.js'
 
 // Preserve tabs, embedded line breaks and quotes when copying into a sheet.
 function field(cell){
@@ -10,8 +11,7 @@ function field(cell){
   return /[\t\n"]/.test(text)?'"'+text.replaceAll('"','""')+'"':text
 }
 
-export function tableRange(article,editor){
-  const root=document.documentElement
+function createOverlay(){
   const overlay=document.createElement('div')
   overlay.className='table-area'
   const origin=document.createElement('div')
@@ -19,26 +19,53 @@ export function tableRange(article,editor){
   overlay.append(origin)
   overlay.hidden=true
   document.body.append(overlay)
+  return overlay
+}
+function rectangle(a,b=a){
+  const r=a.parentElement.rowIndex,other=b.parentElement.rowIndex
+  return {top:Math.min(r,other),left:Math.min(a.cellIndex,b.cellIndex),
+    rows:Math.abs(r-other)+1,cols:Math.abs(a.cellIndex-b.cellIndex)+1}
+}
+
+export function tableRange(article,editor){
+  const root=document.documentElement
+  const overlays=[createOverlay()]
   const menu=tableMenu(run,()=>{})
   let range=null,frame=0,secondary=false
   const drag=tableSelectionDrag({select,reset,writable:editor.writable,begin:editor.begin})
   function reset(){
     drag.end()
+    clear()
+  }
+  function clear(){
     if(!range)return
     range=null
     cancelAnimationFrame(frame);frame=0
     menu.close()
-    overlay.hidden=true
+    overlays[0].hidden=true
+    for(const el of overlays.splice(1))el.remove()
     root.removeAttribute('data-table-range')
     editor.change(null)
   }
   function draw(){
     frame=0
     if(!range?.start.isConnected)return reset()
-    const {table,start,end,anchor}=range
-    const a=start.getBoundingClientRect(),b=end.getBoundingClientRect()
-    const first=anchor.getBoundingClientRect()
+    const {table,areas,anchor}=range
     const box=table.parentElement.getBoundingClientRect()
+    const first=anchor.getBoundingClientRect()
+    const bounds=areas.map(({top,left,rows,cols})=>[
+      table.rows[top].cells[left].getBoundingClientRect(),
+      table.rows[top+rows-1].cells[left+cols-1].getBoundingClientRect()
+    ])
+    for(const el of overlays.splice(areas.length))el.remove()
+    for(const [i,part] of areas.entries()){
+      const overlay=overlays[i]??(overlays[i]=createOverlay())
+      overlay.setAttribute('aria-label','已选 '+part.rows+' 行 '+part.cols+' 列')
+      paint(overlay,box,first,...bounds[i])
+    }
+  }
+  function paint(overlay,box,first,a,b){
+    const origin=overlay.firstElementChild
     const x=Math.max(a.left,box.left),y=Math.max(a.top,0)
     const width=Math.min(b.right,box.right)-x,height=Math.min(b.bottom,innerHeight)-y
     overlay.hidden=width<=0 || height<=0
@@ -50,32 +77,39 @@ export function tableRange(article,editor){
     origin.hidden=first.bottom<=y || first.top>=y+height || first.right<=x || first.left>=x+width
     Object.assign(origin.style,{left:first.left-x+'px',top:first.top-y+'px',width:first.width+'px',height:first.height+'px'})
   }
-  function select(anchor,head){
+  function select(anchor,head,adjust){
     const table=anchor.closest('table')
-    const top=Math.min(anchor.parentElement.rowIndex,head.parentElement.rowIndex)
-    const bottom=Math.max(anchor.parentElement.rowIndex,head.parentElement.rowIndex)
-    const left=Math.min(anchor.cellIndex,head.cellIndex),right=Math.max(anchor.cellIndex,head.cellIndex)
+    const box=rectangle(anchor,head)
+    const areas=adjust?combine(adjust.base,box,adjust.remove):[box]
+    if(!areas.length)return clear()
     menu.close()
-    const start=table.rows[top].cells[left],end=table.rows[bottom].cells[right]
-    const rows=bottom-top+1,cols=right-left+1
-    const fullWidth=cols===table.rows[0].cells.length,fullHeight=rows===table.rows.length
+    const {top,left,rows,cols}=areas[0],multi=areas.length>1
+    const start=table.rows[top].cells[left],end=table.rows[top+rows-1].cells[left+cols-1]
+    const fullWidth=areas.every(a=>a.cols===table.rows[0].cells.length)
+    const fullHeight=areas.every(a=>a.rows===table.rows.length)
     const axis=fullWidth===fullHeight?null:fullWidth?'row':'col'
-    range={anchor,head,start,end,table,left,top,rows,cols,axis,whole:fullWidth && fullHeight}
+    if(adjust?.remove){
+      anchor=head=start
+      adjust=multi?{base:areas.slice(1)}:null
+      if(!start.contains(document.activeElement))editor.begin(start)
+    }
+    range={anchor,head,start,end,table,left,top,rows,cols,axis,whole:fullWidth && fullHeight,areas,multi,adjust}
     root.setAttribute('data-table-range','')
-    overlay.setAttribute('aria-label','已选 '+range.rows+' 行 '+range.cols+' 列')
-    editor.change(axis?range:null)
+    editor.change(axis && !multi?range:null)
     draw()
   }
   function inside(cell){
     if(!range || !cell || !range.table.contains(cell))return false
-    const {top,left,rows,cols}=range
     const r=cell.parentElement.rowIndex,c=cell.cellIndex
-    return r>=top && r<top+rows && c>=left && c<left+cols
+    return range.areas.some(a=>contains(a,r,c))
   }
   function copy(){
-    const {top,left,rows,cols,table}=range
-    return Array.from({length:rows},(_,r)=>Array.from({length:cols},(_,c)=>
-      field(table.rows[top+r].cells[left+c])).join('\t')).join('\n')
+    const {areas,table}=range
+    const cols=indices(areas,'col')
+    return indices(areas,'row').map(r=>{
+      const parts=areas.filter(a=>r>=a.top && r<a.top+a.rows)
+      return cols.map(c=>parts.some(a=>contains(a,r,c))?field(table.rows[r].cells[c]):'').join('\t')
+    }).join('\n')
   }
   function run(action){
     if(!range || !editor.enabled())return reset()
@@ -84,9 +118,9 @@ export function tableRange(article,editor){
       editor.copy(copy())
       return
     }
-    const {start,rows,cols}=range
+    const {start,rows,cols,areas,multi}=range
     reset()
-    editor.perform(start,action,{rows,cols})
+    editor.perform(start,action,multi?{areas}:{rows,cols})
   }
   function remove(){
     if(range.whole)run('delete-table')
@@ -94,7 +128,11 @@ export function tableRange(article,editor){
     else run('cell-clear')
   }
   function open(point,keyboard=false){
-    if(range)menu.open(range.start,'range',point,keyboard,range)
+    if(!range)return
+    const {areas,multi}=range
+    const columns=multi?indices(areas,'col'):null
+    menu.open(range.start,'range',point,keyboard,multi?
+      {rows:indices(areas,'row').length,cols:columns.length,columns}:range)
   }
   function stop(event){
     event.preventDefault()
@@ -114,11 +152,23 @@ export function tableRange(article,editor){
       return
     }
     const anchor=range?.anchor??document.activeElement.closest('td,th')
+    if(event.metaKey && !event.shiftKey && !event.altKey && event.button===0 && cell &&
+       article.contains(cell) && editor.writable()){
+      stop(event)
+      const same=anchor && cell.closest('table').contains(anchor)
+      const base=same?(range?.areas??(anchor===cell?[]:[rectangle(anchor)])):[]
+      const adjust={base,remove:inside(cell)}
+      if(!adjust.remove)editor.begin(cell)
+      select(cell,cell,adjust)
+      drag.start(event,cell,cell,adjust)
+      return
+    }
     if(event.shiftKey && event.button===0 && !event.metaKey && !event.altKey && anchor && cell &&
        cell!==anchor && anchor.closest('table').contains(cell) && article.contains(cell) && editor.enabled()){
       stop(event)
-      select(anchor,cell)
-      drag.start(event,cell,anchor)
+      const adjust=range?.adjust
+      select(anchor,cell,adjust)
+      drag.start(event,cell,anchor,adjust)
     }else {
       reset()
       if(cell && article.contains(cell) && event.button===0 && event.isPrimary &&
@@ -167,7 +217,7 @@ export function tableRange(article,editor){
       const c=head.cellIndex+Number(key==='arrowright')-Number(key==='arrowleft')
       const next=table.rows[r]?.cells[c]
       if(next){
-        select(anchor,next)
+        select(anchor,next,range.adjust)
         next.scrollIntoView({block:'nearest',inline:'nearest'})
       }
     }else {
@@ -189,9 +239,9 @@ export function tableRange(article,editor){
     const text=e.clipboardData?.getData('text/plain')
     if(!text)return reset()
     stop(e)
-    const {start,rows,cols}=range
+    const {start,rows,cols,areas,multi}=range
     reset()
-    editor.paste(start,text,rows,cols)
+    editor.paste(start,text,rows,cols,multi?areas:null)
   },true)
   function changed(e){
     if(!range || e.target instanceof Node && menu.contains(e.target))return
@@ -209,5 +259,5 @@ export function tableRange(article,editor){
     })
   })
   article.addEventListener('compositionstart',reset)
-  return {reset,open,blocksTools:()=>!!range && !range.axis}
+  return {reset,open,blocksTools:()=>!!range && (!range.axis || range.multi)}
 }

@@ -1,3 +1,5 @@
+import {indices,spans} from './TableAreas.js'
+
 // Row and column indices in the editor always refer to visible cells.
 // The Markdown alignment rule is syntax, never a selectable row.
 export function emptyTable(rows=3,columns=3){
@@ -110,36 +112,41 @@ export function changeTable(source,parse,position,action,value){
   const every=[rule,...rows]
   const nr=value?.rows??1,nc=value?.cols??1
   if(!Number.isInteger(nr) || !Number.isInteger(nc) || nr<1 || nc<1 || row+nr>rows.length || col+nc>width)return null
+  const areas=value?.areas??[{top:row,left:col,rows:nr,cols:nc}]
+  if(!Array.isArray(areas) || !areas.length || areas.some(a=>!a || ![a.top,a.left,a.rows,a.cols].every(Number.isInteger) ||
+    a.top<0 || a.left<0 || a.rows<1 || a.cols<1 || a.top+a.rows>rows.length || a.left+a.cols>width))return null
+  const vertical=spans(areas,'row'),horizontal=spans(areas,'col')
+  const count=list=>list.reduce((total,s)=>total+s.count,0)
   if(action==='delete-table')return {...removeTable(source,model),previous:model.caret}
   if(rowInserts.includes(action)){
     const duplicate=action==='row-duplicate'
-    row=action==='row-end'||action==='tab'?rows.length:row+(action==='row-above'?0:nr)
     if(action==='tab')col=0
-    if(duplicate)rows.splice(row,0,original===header?{cells:[...original.cells],changed:true}:{...original,cells:[...original.cells]})
-    else {
-      if(nr*width>limit)return null
-      rows.splice(row,0,...Array.from({length:nr},()=>blank(width)))
+    if(!duplicate && count(vertical)*width>limit)return null
+    for(const span of vertical){
+      row=action==='row-end'||action==='tab'?rows.length:span.at+(action==='row-above'?0:span.count)
+      if(duplicate)rows.splice(row,0,original===header?{cells:[...original.cells],changed:true}:{...original,cells:[...original.cells]})
+      else rows.splice(row,0,...Array.from({length:span.count},()=>blank(width)))
     }
   }else if(colInserts.includes(action)){
-    const next=action==='col-end'?width:col+(action==='col-left'?0:nc)
-    if(nc*rows.length>limit)return null
+    if(count(horizontal)*rows.length>limit)return null
+    const at=span=>action==='col-end'?width:span.at+(action==='col-left'?0:span.count)
     for(const item of every){
       materialize(item,width)
       const data=action==='col-duplicate'?item.cells[col]:item===rule?' --- ':'  '
-      item.cells.splice(next,0,...Array(nc).fill(data))
+      for(const span of horizontal)item.cells.splice(at(span),0,...Array(span.count).fill(data))
     }
-    width+=nc
-    col=next
-  }else if(action==='row-delete' && rows.length>nr){
-    rows.splice(row,nr)
-    row=Math.min(row,rows.length-1)
-  }else if(action==='col-delete' && width>nc){
+    col=at(horizontal.at(-1))
+    width+=count(horizontal)
+  }else if(action==='row-delete' && rows.length>count(vertical)){
+    for(const span of vertical)rows.splice(span.at,span.count)
+    row=Math.min(vertical.at(-1).at,rows.length-1)
+  }else if(action==='col-delete' && width>count(horizontal)){
     for(const item of every){
       materialize(item,width)
-      item.cells.splice(col,nc)
+      for(const span of horizontal)item.cells.splice(span.at,span.count)
     }
-    width-=nc
-    col=Math.min(col,width-1)
+    width-=count(horizontal)
+    col=Math.min(horizontal.at(-1).at,width-1)
   }else if(['row-move','row-up','row-down'].includes(action)){
     const to=action==='row-move'?value?.to??value:row+(action==='row-up'?-1:1)
     if(!Number.isInteger(to) || to<0 || to+nr>rows.length || to===row)return null
@@ -154,9 +161,28 @@ export function changeTable(source,parse,position,action,value){
     }
     col=to
   }else if(Object.hasOwn(alignments,action)){
-    for(let i=col;i<col+nc;i++)rule.cells[i]=rule.cells[i].replace(/:?-+:?/,alignments[action])
+    for(const i of indices(areas,'col'))rule.cells[i]=rule.cells[i].replace(/:?-+:?/,alignments[action])
     rule.changed=true
-  }else if(['row-clear','col-clear','cell-clear'].includes(action)){
+  }else if(action==='cell-clear' || action==='area-paste'){
+    // Project the clipboard onto selected rows and columns. Gaps in the
+    // selection must never be written, including during a multi-cell paste.
+    const data=action==='area-paste'?value?.data:null
+    if(action==='area-paste' && (!Array.isArray(data) || !data.length || data.some(line=>!Array.isArray(line) || !line.length) ||
+       areas.reduce((n,a)=>n+a.rows*a.cols,0)>limit))return null
+    const offsets=axis=>new Map(indices(areas,axis).map((index,i)=>[index,i]))
+    const ri=data && offsets('row'),ci=data && offsets('col')
+    for(const a of areas){
+      for(let r=a.top;r<a.top+a.rows;r++){
+        const item=rows[r]
+        materialize(item,width)
+        if(!data)item.cells.fill('  ',a.left,a.left+a.cols)
+        else {
+          const line=data[ri.get(r)%data.length]
+          for(let c=a.left;c<a.left+a.cols;c++)item.cells[c]=' '+line[ci.get(c)%line.length]+' '
+        }
+      }
+    }
+  }else if(action==='row-clear' || action==='col-clear'){
     for(const item of action==='col-clear'?rows:rows.slice(row,row+nr)){
       materialize(item,width)
       if(action==='row-clear')item.cells.fill('  ',0,width)
