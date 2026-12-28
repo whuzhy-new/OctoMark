@@ -121,7 +121,8 @@ struct NativeCommands: Commands {
                 Divider()
                 Button("插入链接…"){app.askLink()}.keyboardShortcut("k",modifiers:[.command,.shift])
                 Button("插入图片…"){if let doc=app.active{app.pickImage(doc)}}
-                Button("插入表格…"){app.modal = .table}
+                Button("插入表格…"){app.modal = .table}.keyboardShortcut("t",modifiers:[.command,.option])
+                TableCommands(app:app)
                 Button("代码块"){app.format(.codeBlock)}
                 Button("数学公式"){app.format(.math)}
             }.disabled(disabled)

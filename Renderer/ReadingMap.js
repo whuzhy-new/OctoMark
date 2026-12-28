@@ -1,5 +1,6 @@
 import {codeFragment} from './ReadingCode.js'
 import {letters,tags} from './ReadingModel.js'
+import {tableLine} from './Table.js'
 
 // Only matched strong delimiters can form a join. Escape/entity tokens, code,
 // formulas and an author's literal backslashes never pass through this rule.
@@ -71,13 +72,15 @@ function lineLocations(state){
 export function mapReading(state){
   const storing=state.env.segments
   const starts=storing?lineLocations(state):[]
-  let tableRow=-1,cell=0
+  let tableRow=-1,cell=0,header=false,parsedRow
   for(const token of state.tokens){
     if(storing && (token.type==='fence' || token.type==='code_block')){
       token.meta=codeFragment(token,state.src,starts)
       continue
     }
-    if(token.type==='tr_open'){tableRow=token.map?.[0]??-1;cell=0}
+    if(token.type==='thead_open')header=true
+    if(token.type==='thead_close')header=false
+    if(token.type==='tr_open'){tableRow=token.map?.[0]??-1;cell=0;parsedRow=null}
     if(token.type==='tr_close')tableRow=-1
     if(token.type!=='inline')continue
     const table=tableRow>=0
@@ -91,10 +94,7 @@ export function mapReading(state){
       if(n<0 || n>=starts.length || (!table && n>=token.map[1]))return
       const row=state.src.slice(starts[n],starts[n+1]==null?undefined:starts[n+1]-1)
       if(table){
-        const cells=row.split(/(?<!\\)\|/u)
-        const lead=!cells[0].trim() && cells.length>1?cells.shift().length+1:0
-        const trailing=cells.length>0 && !cells.at(-1).trim() && /(?<!\\)\|[ \t]*$/.test(row)
-        if(trailing)cells.pop()
+        const {cells,trailing,starts:columns}=parsedRow??=tableLine(row,header,raw)
         const index=cell++
         if(index>=cells.length){
           if(!raw){
@@ -104,9 +104,7 @@ export function mapReading(state){
           return
         }
         if(cells[index].trim()!==original(raw))return
-        let offset=lead
-        for(let j=0;j<index;j++)offset+=cells[j].length+1
-        base=starts[n]+offset+(raw?cells[index].indexOf(original(raw)):Math.floor(cells[index].length/2))
+        base=starts[n]+columns[index]+(raw?cells[index].indexOf(original(raw)):Math.floor(cells[index].length/2))
       }else if(raw){
         const offset=row.lastIndexOf(raw)
         if(offset>=0)base=starts[n]+offset
@@ -191,10 +189,12 @@ export function mapReading(state){
     flush()
     // An empty cell has no text token. Its caret still needs a unique source
     // position between the pipes. GFM also pads incomplete rows visually.
-    if(storing && table && !raw && base>=0 && !result.length){
+    // Tab also needs a landing point beside a link, formula or inline code
+    // when it is the cell's only content. The object keeps its click action.
+    if(storing && table && base>=0 && !result.some(t=>t.type==='writing_open')){
       const open=new state.Token('writing_open','span',1)
       open.attrSet('data-write',String(storing.length))
-      storing.push({start:base,line:tableRow,prefix:'',table:true,missingCell,
+      storing.push({start:base+original(raw).length,line:tableRow,prefix:'',table:true,missingCell,objectEdge:!!raw,
         text:'',raw:'',chars:[],offsets:[0]})
       result.push(open,new state.Token('writing_close','span',-1))
     }

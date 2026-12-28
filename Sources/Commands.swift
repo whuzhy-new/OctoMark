@@ -36,6 +36,10 @@ extension Workspace {
             source = gap.applying(source)
             selection = gap.selection
         }
+        // Inserting from a sheet must never tear the current row in half.
+        if case .table = action,let end=SourceIndent.tableEnd(source,at:selection.location) {
+            selection=NSRange(location:end,length:0)
+        }
         var change = MarkdownEdit.apply(action,text:source,selection:selection,reading:doc.mode == .read)
         if doc.mode == .read {
             if case .code = action {
@@ -55,6 +59,24 @@ extension Workspace {
         else {
             applyBuffer(doc,edit:change)
             DispatchQueue.main.async { doc.editor?.focus() }
+        }
+    }
+    func tableAction(_ action:String) {
+        guard let doc=active,modal==nil else {return}
+        let at=doc.selection.location
+        guard let change=SourceIndent.table(doc.text,at:at,action:action) else {
+            if SourceIndent.tableEnd(doc.text,at:at)==nil {notify("请先将光标放进表格")}
+            else if action=="row-delete" || action=="col-delete" {notify("最后一行或一列请用「删除表格」移除")}
+            return
+        }
+        if doc.mode == .read {
+            if doc.readingStyles==nil {doc.readingStyles=[]}
+            applyBuffer(doc,edit:change)
+            doc.reader?.focusPaper()
+        }else if let editor=doc.editor {
+            editor.apply(change)
+        }else {
+            applyBuffer(doc,edit:change)
         }
     }
     func toggleTask(line:Int,checked:Bool) {

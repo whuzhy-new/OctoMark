@@ -81,6 +81,45 @@ private struct FormatControl: Identifiable {
     }
 }
 
+struct TableCommands:View {
+    let app:Workspace
+    private func item(_ title:String,_ id:String)->some View {
+        Button(title){app.tableAction(id)}
+    }
+    var body:some View {
+        Menu("编辑表格",systemImage:"tablecells") {
+            item("在上方插入行","row-above")
+            item("在下方插入行","row-below")
+            item("在左侧插入列","col-left")
+            item("在右侧插入列","col-right")
+            Divider()
+            Menu("行") {
+                item("向上移动","row-up")
+                item("向下移动","row-down")
+                item("创建行副本","row-duplicate")
+                item("清空行","row-clear")
+                item("删除行","row-delete")
+            }
+            Menu("列") {
+                item("向左移动","col-prev")
+                item("向右移动","col-next")
+                item("创建列副本","col-duplicate")
+                item("清空列","col-clear")
+                item("删除列","col-delete")
+            }
+            Menu("列对齐") {
+                item("默认","align-default")
+                item("左对齐","align-left")
+                item("居中对齐","align-center")
+                item("右对齐","align-right")
+            }
+            item("清空单元格","cell-clear")
+            Divider()
+            Button("删除表格",role:.destructive){app.tableAction("delete-table")}
+        }
+    }
+}
+
 struct FormattingBar: View {
     @ObservedObject var app:Workspace
     @ObservedObject var doc:Manuscript
@@ -156,6 +195,7 @@ struct FormattingBar: View {
             ForEach(hidden) { item in
                 Button(item.title,systemImage:item.id,action:item.perform).disabled(!item.enabled)
             }
+            TableCommands(app:app)
             Button("代码块",systemImage:"chevron.left.forwardslash.chevron.right"){app.format(.codeBlock)}
             Button("数学公式",systemImage:"function"){app.format(.math)}
             Button("分隔线",systemImage:"minus"){app.format(.rule)}

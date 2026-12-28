@@ -958,7 +958,7 @@ export function readingEditor(article,send,onChange,compatible,typeset,sourceTex
         for(const br of el.querySelectorAll('br'))br.replaceWith('\n')
         el.normalize()
         cellEnd(el)
-        if(!run.text){
+        if(!run.text && !run.objectEdge){
           const br=document.createElement('br')
           br.dataset.cellBlank=''
           el.append(br)
